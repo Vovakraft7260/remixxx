@@ -26,6 +26,10 @@ These work today, on top of everything in Mixxx 2.6.1:
 - **More beatgrid buttons.** Set bar 1 at the play position, move the bars by one
   beat, or move the grid by half a beat, left or right. The LateNight and Tango
   skins have all the buttons, Deere has a smaller set, and Shade has none.
+- **Controllers reconnect on their own.** Unplug a MIDI controller and plug it back
+  in, and it works again without a restart. Songs, loops and effects keep running,
+  and knobs you moved in the meantime don't make the sound jump. Linux only, and
+  not tested with a real controller yet.
 
 ![Waveform with bar lines, next to the beatgrid buttons](.github/images/bar-lines.png)
 
@@ -33,7 +37,7 @@ These work today, on top of everything in Mixxx 2.6.1:
 
 None of these are ready yet:
 
-- Reconnect a controller without restarting
+- Reconnect USB HID controllers without restarting (MIDI works already)
 - Set where a mix in or mix out ends, and get a hotcue 32 beats before it
 - Analyze songs automatically when they are added to a chosen crate, including bar 1
 - Add song requests during a set without restarting
