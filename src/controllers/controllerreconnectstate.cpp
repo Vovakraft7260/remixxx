@@ -36,8 +36,8 @@ bool isKnobControl(const ConfigKey& key) {
         return false;
     }
     bool isNumber = false;
-    key.item.mid(prefix.size()).toInt(&isNumber);
-    return isNumber;
+    const int number = QStringView(key.item).mid(prefix.size()).toInt(&isNumber);
+    return isNumber && number > 0;
 }
 
 } // namespace

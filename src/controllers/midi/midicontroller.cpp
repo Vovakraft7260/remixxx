@@ -109,7 +109,7 @@ void MidiController::refreshFeedback() {
 
 void MidiController::releaseHeldButtons() {
     const mixxx::Duration now = mixxx::Time::elapsed();
-    const QList<MidiKey> heldButtons = m_heldButtons.takeHeld(now);
+    const std::vector<MidiKey> heldButtons = m_heldButtons.takeHeld(now);
     if (!m_pMapping || isLearning()) {
         return;
     }

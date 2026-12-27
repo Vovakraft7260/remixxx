@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QHash>
-#include <QList>
+#include <vector>
 
 #include "controllers/midi/midimessage.h"
 #include "controllers/midi/midiutils.h"
@@ -35,13 +35,13 @@ class MidiHeldButtons {
     }
 
     /// Returns the Note On keys of all held buttons and forgets them.
-    QList<MidiKey> takeHeld(mixxx::Duration now) {
-        QList<MidiKey> held;
+    std::vector<MidiKey> takeHeld(mixxx::Duration now) {
+        std::vector<MidiKey> held;
         for (auto it = m_pressedAt.constBegin(); it != m_pressedAt.constEnd(); ++it) {
             if (now - it.value() <= kMaxHoldTime) {
                 MidiKey key;
                 key.key = it.key();
-                held.append(key);
+                held.push_back(key);
             }
         }
         m_pressedAt.clear();
