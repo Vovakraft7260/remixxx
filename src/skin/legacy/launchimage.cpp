@@ -23,7 +23,8 @@ bool isIn2024ChristmasHolidays() {
 // size, and the skin keeps its background and progress bar colors.
 const QString kAppIconStyle = QStringLiteral(
         "\nQLabel { "
-        "image: url(" MIXXX_ICON_PATH ");"
+        "image: url(" MIXXX_ICON_PATH
+        ");"
         "min-width: 128px;"
         "min-height: 128px;"
         "max-width: 128px;"
