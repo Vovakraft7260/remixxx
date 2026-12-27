@@ -781,7 +781,7 @@ TEST_F(MidiControllerTest, Reconnected_InitKeepsControlsAndRefreshesLights) {
     EXPECT_TRUE(effect.toBool());
 
     // Afterwards the script works as usual
-    EXPECT_CALL(*m_pController, sendShortMsg(0x90, 0x10, 0x00)).Times(::testing::AtMost(1));
+    EXPECT_CALL(*m_pController, sendShortMsg(0x90, 0x10, 0x00)).Times(::testing::Between(0, 1));
     m_pController->reconnectState()->setWritesSuppressed(false);
     ASSERT_FALSE(evaluateAndAssert(
             "engine.setValue('[EffectRack1_EffectUnit1]', 'enabled', 0);"));

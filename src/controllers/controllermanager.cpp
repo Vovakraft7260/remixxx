@@ -228,9 +228,10 @@ void ControllerManager::slotShutdown() {
 }
 
 void ControllerManager::updateControllerList() {
-    // NOTE: This function is only called on startup, because queryDevices() deletes all previous
-    // controllers. Devices that are plugged in later are handled by slotRescanDevices(), which never
-    // deletes a controller, so that dlgprefcontrollers has no dangling pointers.
+    // NOTE: This function is only called on startup, because queryDevices()
+    // deletes all previous controllers. Devices that are plugged in later are
+    // handled by slotRescanDevices(), which never deletes a controller, so that
+    // dlgprefcontrollers has no dangling pointers.
     auto locker = lockMutex(&m_mutex);
     if (m_enumerators.isEmpty()) {
         qWarning() << "updateControllerList called but no enumerators have been added!";
