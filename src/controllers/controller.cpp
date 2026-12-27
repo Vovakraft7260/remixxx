@@ -24,7 +24,8 @@ Controller::Controller(const QString& deviceName)
           m_bIsOutputDevice(false),
           m_bIsInputDevice(false),
           m_bIsOpen(false),
-          m_bLearning(false) {
+          m_bLearning(false),
+          m_waitingForReconnect(false) {
     m_userActivityInhibitTimer.start();
 }
 
@@ -107,6 +108,12 @@ bool Controller::applyMapping(const QString& resourcePath) {
     Q_UNUSED(resourcePath);
 #endif
     return m_pScriptEngineLegacy->initialize();
+}
+
+void Controller::refreshFeedback() {
+    if (m_pScriptEngineLegacy) {
+        m_pScriptEngineLegacy->triggerAllConnections();
+    }
 }
 
 void Controller::startLearning() {

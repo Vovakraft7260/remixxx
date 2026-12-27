@@ -2,11 +2,15 @@
 
 #include <QSet>
 #include <QThread>
+#include <chrono>
+#include <utility>
 
+#include "control/controlobject.h"
 #include "controllers/controller.h"
 #include "controllers/controllerlearningeventfilter.h"
 #include "controllers/controllermappinginfoenumerator.h"
 #include "controllers/defs_controllers.h"
+#include "mixer/playermanager.h"
 #include "moc_controllermanager.cpp"
 #include "util/cmdlineargs.h"
 #include "util/compatibility/qmutex.h"
@@ -69,6 +73,34 @@ QFileInfo findMappingFile(const QString& pathOrFilename, const QStringList& path
 // kept for backwards compatibility.
 const QString kSettingsGroup = QLatin1String("[ControllerPreset]");
 
+// A device may not be ready yet when it is announced
+constexpr std::chrono::milliseconds kReconnectInterval(500);
+constexpr int kReconnectAttempts = 10;
+
+int controlValue(const QString& group, const QString& item) {
+    const auto* pControl = ControlObject::getControl(
+            ConfigKey(group, item), ControlFlag::AllowMissingOrInvalid);
+    return pControl ? static_cast<int>(pControl->get()) : 0;
+}
+
+bool isAnyDeckPlaying() {
+    const QString play = QStringLiteral("play");
+    const int numDecks = controlValue(QStringLiteral("[App]"), QStringLiteral("num_decks"));
+    for (int i = 0; i < numDecks; ++i) {
+        if (controlValue(PlayerManager::groupForDeck(i), play) != 0) {
+            return true;
+        }
+    }
+    const int numSamplers = controlValue(
+            QStringLiteral("[App]"), QStringLiteral("num_samplers"));
+    for (int i = 0; i < numSamplers; ++i) {
+        if (controlValue(PlayerManager::groupForSampler(i), play) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // anonymous namespace
 
 QString firstAvailableFilename(QSet<QString>& filenames,
@@ -95,7 +127,8 @@ ControllerManager::ControllerManager(UserSettingsPointer pConfig)
           // its own event loop.
           m_pControllerLearningEventFilter(new ControllerLearningEventFilter()),
           m_pollTimer(this),
-          m_skipPoll(false) {
+          m_skipPoll(false),
+          m_devicesSetUp(false) {
     qRegisterMetaType<std::shared_ptr<LegacyControllerMapping>>(
             "std::shared_ptr<LegacyControllerMapping>");
 
@@ -166,6 +199,13 @@ void ControllerManager::slotInitialize() {
 #ifdef __HID__
     m_enumerators.append(new HidEnumerator());
 #endif
+
+    for (ControllerEnumerator* pEnumerator : std::as_const(m_enumerators)) {
+        connect(pEnumerator,
+                &ControllerEnumerator::deviceChangeDetected,
+                this,
+                [this, pEnumerator] { slotRescanDevices(pEnumerator); });
+    }
 }
 
 void ControllerManager::slotShutdown() {
@@ -188,9 +228,10 @@ void ControllerManager::slotShutdown() {
 }
 
 void ControllerManager::updateControllerList() {
-    // NOTE: Currently this function is only called on startup. If hotplug is added, changes to the
-    // controller list must be synchronized with dlgprefcontrollers to avoid dangling connections
-    // and possible crashes.
+    // NOTE: This function is only called on startup, because queryDevices()
+    // deletes all previous controllers. Devices that are plugged in later are
+    // handled by slotRescanDevices(), which never deletes a controller, so that
+    // dlgprefcontrollers has no dangling pointers.
     auto locker = lockMutex(&m_mutex);
     if (m_enumerators.isEmpty()) {
         qWarning() << "updateControllerList called but no enumerators have been added!";
@@ -246,64 +287,168 @@ void ControllerManager::slotSetUpDevices() {
 
     updateControllerList();
     const QList<Controller*> deviceList = getControllerList(false, true);
-    QStringList mappingPaths(getMappingPaths(m_pConfig));
-
     for (Controller* pController : deviceList) {
-        QString name = pController->getName();
-
-        if (pController->isOpen()) {
-            pController->close();
-        }
-
-        // The filename for this device name.
-        QString deviceName = sanitizeDeviceName(name);
-
-        // Check if device is enabled
-        if (!m_pConfig->getValue(ConfigKey("[Controller]", deviceName), 0)) {
-            continue;
-        }
-
-        // Check if device has a configured mapping
-        QString mappingFilePath = getConfiguredMappingFileForDevice(deviceName);
-        if (mappingFilePath.isEmpty()) {
-            continue;
-        }
-
-        qDebug() << "Searching for controller mapping" << mappingFilePath
-                 << "in paths:" << mappingPaths.join(",");
-        QFileInfo mappingFile = findMappingFile(mappingFilePath, mappingPaths);
-        if (!mappingFile.exists()) {
-            qDebug() << "Could not find" << mappingFilePath << "in any mapping path.";
-            continue;
-        }
-
-        std::shared_ptr<LegacyControllerMapping> pMapping =
-                LegacyControllerMappingFileHandler::loadMapping(
-                        mappingFile, resourceMappingsPath(m_pConfig));
-
-        if (!pMapping) {
-            continue;
-        }
-        pMapping->loadSettings(m_pConfig, pController->getName());
-
-        // This runs on the main thread but LegacyControllerMapping is not thread safe, so clone it.
-        pController->setMapping(std::move(pMapping));
-
-        // If we are in safe mode, skip opening controllers.
-        if (CmdlineArgs::Instance().getSafeMode()) {
-            qDebug() << "We are in safe mode -- skipping opening controller.";
-            continue;
-        }
-
-        qDebug() << "Opening controller:" << name;
-
-        int value = pController->open(m_pConfig->getResourcePath());
-        if (value != 0) {
-            qWarning() << "There was a problem opening" << name;
-            continue;
-        }
+        setUpController(pController);
     }
 
+    pollIfAnyControllersOpen();
+
+    m_devicesSetUp = true;
+    const auto pendingRescans = std::exchange(m_pendingRescans, {});
+    for (ControllerEnumerator* pEnumerator : pendingRescans) {
+        slotRescanDevices(pEnumerator);
+    }
+}
+
+void ControllerManager::setUpController(Controller* pController) {
+    const QStringList mappingPaths(getMappingPaths(m_pConfig));
+    QString name = pController->getName();
+
+    if (pController->isOpen()) {
+        pController->close();
+    }
+
+    // The filename for this device name.
+    QString deviceName = sanitizeDeviceName(name);
+
+    // Check if device is enabled
+    if (!m_pConfig->getValue(ConfigKey("[Controller]", deviceName), 0)) {
+        return;
+    }
+
+    // Check if device has a configured mapping
+    QString mappingFilePath = getConfiguredMappingFileForDevice(deviceName);
+    if (mappingFilePath.isEmpty()) {
+        return;
+    }
+
+    qDebug() << "Searching for controller mapping" << mappingFilePath
+             << "in paths:" << mappingPaths.join(",");
+    QFileInfo mappingFile = findMappingFile(mappingFilePath, mappingPaths);
+    if (!mappingFile.exists()) {
+        qDebug() << "Could not find" << mappingFilePath << "in any mapping path.";
+        return;
+    }
+
+    std::shared_ptr<LegacyControllerMapping> pMapping =
+            LegacyControllerMappingFileHandler::loadMapping(
+                    mappingFile, resourceMappingsPath(m_pConfig));
+
+    if (!pMapping) {
+        return;
+    }
+    pMapping->loadSettings(m_pConfig, pController->getName());
+
+    // This runs on the main thread but LegacyControllerMapping is not thread safe, so clone it.
+    pController->setMapping(std::move(pMapping));
+
+    // If we are in safe mode, skip opening controllers.
+    if (CmdlineArgs::Instance().getSafeMode()) {
+        qDebug() << "We are in safe mode -- skipping opening controller.";
+        return;
+    }
+
+    qDebug() << "Opening controller:" << name;
+
+    if (!openMappedController(pController)) {
+        qWarning() << "There was a problem opening" << name;
+    }
+}
+
+bool ControllerManager::openMappedController(Controller* pController) {
+    ControllerReconnectState* pState = pController->reconnectState();
+    if (isAnyDeckPlaying()) {
+        pState->startTakeover();
+    } else {
+        // Nothing to hear, so Mixxx can follow the knobs and faders right away.
+        pState->stopTakeover();
+    }
+
+    const bool resume = m_resumableControllers.contains(pController);
+    pState->setWritesSuppressed(resume);
+    const bool success = pController->open(m_pConfig->getResourcePath()) == 0;
+    if (success && m_devicesSetUp) {
+        // On startup nothing is loaded or playing, so mappings usually don't
+        // care about lights that have to be on already. Just show the current
+        // state, don't let the script react to it.
+        pState->setWritesSuppressed(true);
+        pController->refreshFeedback();
+    }
+    pState->setWritesSuppressed(false);
+
+    if (success) {
+        m_resumableControllers.remove(pController);
+        pController->m_waitingForReconnect.store(false);
+    }
+    return success;
+}
+
+void ControllerManager::suspendUnpluggedController(Controller* pController) {
+    if (!pController->isOpen()) {
+        return;
+    }
+    qInfo() << "Controller" << pController->getName()
+            << "was unplugged, waiting for it to come back";
+    pController->releaseHeldButtons();
+
+    ControllerReconnectState* pState = pController->reconnectState();
+    pState->setWritesSuppressed(true);
+    pController->m_waitingForReconnect.store(true);
+    pController->close();
+    pState->setWritesSuppressed(false);
+
+    m_resumableControllers.insert(pController);
+}
+
+void ControllerManager::reconnectController(Controller* pController, int remainingAttempts) {
+    if (m_enumerators.isEmpty()) {
+        // Shutting down, the controllers are deleted already.
+        return;
+    }
+    if (!pController->isWaitingForReconnect() || !pController->isConnected() ||
+            pController->isOpen()) {
+        return;
+    }
+    if (openMappedController(pController)) {
+        qInfo() << "Controller" << pController->getName() << "is connected again";
+    } else if (remainingAttempts > 0) {
+        QTimer::singleShot(kReconnectInterval, this, [this, pController, remainingAttempts] {
+            reconnectController(pController, remainingAttempts - 1);
+        });
+    } else {
+        qWarning() << "Could not open" << pController->getName() << "after it was plugged in";
+    }
+    pollIfAnyControllersOpen();
+}
+
+void ControllerManager::slotRescanDevices(ControllerEnumerator* pEnumerator) {
+    DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
+    if (!m_devicesSetUp) {
+        m_pendingRescans.insert(pEnumerator);
+        return;
+    }
+
+    const ControllerEnumerator::DeviceChanges changes = pEnumerator->rescanDevices();
+    for (Controller* pController : changes.removed) {
+        suspendUnpluggedController(pController);
+    }
+    for (Controller* pController : changes.returned) {
+        // If it was unplugged only briefly, it is still open. The device has
+        // lost its state, though.
+        suspendUnpluggedController(pController);
+        reconnectController(pController, kReconnectAttempts);
+    }
+    for (Controller* pController : changes.added) {
+        qInfo() << "Found new controller" << pController->getName();
+        setUpController(pController);
+    }
+
+    if (!changes.added.isEmpty()) {
+        auto locker = lockMutex(&m_mutex);
+        m_controllers.append(changes.added);
+        locker.unlock();
+        emit devicesChanged();
+    }
     pollIfAnyControllersOpen();
 }
 
@@ -388,7 +533,15 @@ void ControllerManager::openController(Controller* pController) {
     if (pController->isOpen()) {
         pController->close();
     }
-    int result = pController->open(m_pConfig->getResourcePath());
+    if (!pController->isConnected()) {
+        // Enabled in the preferences while it is unplugged. It is opened as
+        // soon as it is back.
+        pController->m_waitingForReconnect.store(true);
+        m_pConfig->setValue(
+                ConfigKey("[Controller]", sanitizeDeviceName(pController->getName())), 1);
+        return;
+    }
+    const int result = pController->open(m_pConfig->getResourcePath());
     pollIfAnyControllersOpen();
 
     // If successfully opened the device, apply the mapping and save the
@@ -405,7 +558,13 @@ void ControllerManager::closeController(Controller* pController) {
     if (!pController) {
         return;
     }
-    pController->close();
+    // The user has changed something, so set it up from scratch next time
+    m_resumableControllers.remove(pController);
+    pController->m_waitingForReconnect.store(false);
+    pController->reconnectState()->stopTakeover();
+    if (pController->isOpen() || pController->isConnected()) {
+        pController->close();
+    }
     pollIfAnyControllersOpen();
     // Update configuration to reflect controller is disabled.
     m_pConfig->setValue(

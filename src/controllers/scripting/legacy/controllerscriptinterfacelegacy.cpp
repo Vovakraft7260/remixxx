@@ -7,6 +7,7 @@
 #include "control/controlobject.h"
 #include "control/controlobjectscript.h"
 #include "control/controlpotmeter.h"
+#include "controllers/controller.h"
 #include "controllers/scripting/legacy/controllerscriptenginelegacy.h"
 #include "controllers/scripting/legacy/scriptconnectionjsproxy.h"
 #include "mixer/playermanager.h"
@@ -148,6 +149,14 @@ double ControllerScriptInterfaceLegacy::getValue(const QString& group, const QSt
     return coScript->get();
 }
 
+bool ControllerScriptInterfaceLegacy::ignoreForReconnect(
+        const ControlObject& control, double newParameter) const {
+    // m_pController is nullptr in tests.
+    Controller* pController = m_pScriptEngineLegacy->m_pController;
+    return pController &&
+            pController->reconnectState()->shouldIgnoreWrite(control, newParameter);
+}
+
 void ControllerScriptInterfaceLegacy::setValue(
         const QString& group, const QString& name, double newValue) {
     if (util_isnan(newValue)) {
@@ -162,10 +171,13 @@ void ControllerScriptInterfaceLegacy::setValue(
     if (coScript != nullptr) {
         ControlObject* pControl = ControlObject::getControl(
                 coScript->getKey(), ControlFlag::AllowMissingOrInvalid);
-        if (pControl &&
-                !m_st.ignore(
-                        pControl, coScript->getParameterForValue(newValue))) {
-            coScript->set(newValue);
+        if (pControl) {
+            const double newParameter = coScript->getParameterForValue(newValue);
+            const bool ignored = ignoreForReconnect(*pControl, newParameter);
+            // Always pass the value on, soft takeover needs to know all of them
+            if (!m_st.ignore(pControl, newParameter) && !ignored) {
+                coScript->set(newValue);
+            }
         }
     }
 }
@@ -195,8 +207,12 @@ void ControllerScriptInterfaceLegacy::setParameter(
     if (coScript != nullptr) {
         ControlObject* pControl = ControlObject::getControl(
                 coScript->getKey(), ControlFlag::AllowMissingOrInvalid);
-        if (pControl && !m_st.ignore(pControl, newParameter)) {
-            coScript->setParameter(newParameter);
+        if (pControl) {
+            const bool ignored = ignoreForReconnect(*pControl, newParameter);
+            // Always pass the value on, soft takeover needs to know all of them
+            if (!m_st.ignore(pControl, newParameter) && !ignored) {
+                coScript->setParameter(newParameter);
+            }
         }
     }
 }
@@ -225,6 +241,10 @@ double ControllerScriptInterfaceLegacy::getParameterForValue(
 void ControllerScriptInterfaceLegacy::reset(const QString& group, const QString& name) {
     ControlObjectScript* coScript = getControlObjectScript(group, name);
     if (coScript != nullptr) {
+        Controller* pController = m_pScriptEngineLegacy->m_pController;
+        if (pController && pController->reconnectState()->shouldIgnoreReset()) {
+            return;
+        }
         coScript->reset();
     }
 }
@@ -339,6 +359,14 @@ void ControllerScriptInterfaceLegacy::triggerScriptConnection(
     }
 
     connection.executeCallback(coScript->get());
+}
+
+void ControllerScriptInterfaceLegacy::triggerAllConnections() {
+    // Callbacks may add new controls to the cache
+    const auto controls = m_controlCache.values();
+    for (ControlObjectScript* pControl : controls) {
+        pControl->executeAllConnections();
+    }
 }
 
 // This function is a legacy version of makeConnection with several alternate

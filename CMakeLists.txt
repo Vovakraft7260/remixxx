@@ -1280,6 +1280,7 @@ add_library(
   src/controllers/controllermappinginfoenumerator.cpp
   src/controllers/controllermappingtablemodel.cpp
   src/controllers/controlleroutputmappingtablemodel.cpp
+  src/controllers/controllerreconnectstate.cpp
   src/controllers/controlpickermenu.cpp
   src/controllers/legacycontrollermappingfilehandler.cpp
   src/controllers/legacycontrollermapping.cpp
@@ -2968,6 +2969,7 @@ if(BUILD_TESTING)
     src/test/controller_mapping_validation_test.cpp
     src/test/controller_mapping_settings_test.cpp
     src/test/controllers/controller_columnid_regression_test.cpp
+    src/test/controllerreconnectstate_test.cpp
     src/test/controllerscriptenginelegacy_test.cpp
     src/test/controlobjecttest.cpp
     src/test/controlobjectaliastest.cpp
@@ -3763,6 +3765,23 @@ if(PORTMIDI)
       src/controllers/midi/portmidicontroller.cpp
       src/controllers/midi/portmidienumerator.cpp
   )
+  if(UNIX AND NOT APPLE)
+    # Needed to notice MIDI controllers that are plugged in while running
+    find_package(ALSA)
+    if(ALSA_FOUND)
+      target_compile_definitions(mixxx-lib PUBLIC __ALSA_SEQUENCER__)
+      target_link_libraries(mixxx-lib PRIVATE ALSA::ALSA)
+      target_sources(
+        mixxx-lib
+        PRIVATE src/controllers/midi/alsasequencermonitor.cpp
+      )
+    else()
+      message(
+        WARNING
+        "ALSA not found. MIDI controllers must be plugged in before Mixxx starts."
+      )
+    endif()
+  endif()
 endif()
 
 # Protobuf

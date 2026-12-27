@@ -3,11 +3,16 @@
 #include <portmidi.h>
 
 #include <QRegularExpression>
+#include <algorithm>
+#include <utility>
 
 #include "controllers/defs_controllers.h"
 #include "controllers/midi/portmidicontroller.h"
 #include "moc_portmidienumerator.cpp"
 #include "util/cmdlineargs.h"
+#ifdef __ALSA_SEQUENCER__
+#include "controllers/midi/alsasequencermonitor.h"
+#endif
 
 namespace {
 
@@ -101,6 +106,18 @@ bool namesMatchAllowableEdgeCases(const QString& input_name,
 
 PortMidiEnumerator::PortMidiEnumerator(UserSettingsPointer pConfig)
         : m_pConfig(pConfig) {
+#ifdef __ALSA_SEQUENCER__
+    // Start watching before PortMidi looks for devices, so that none is missed
+    // in between.
+    auto* pMonitor = new AlsaSequencerMonitor(this);
+    connect(pMonitor,
+            &AlsaSequencerMonitor::devicesChanged,
+            this,
+            [this](const QSet<QString>& removedPorts) {
+                m_removedDeviceNames.unite(removedPorts);
+                emit deviceChangeDetected();
+            });
+#endif
     PmError err = Pm_Initialize();
     // Based on reading the source, it's not possible for this to fail.
     if (err != pmNoError) {
@@ -110,10 +127,8 @@ PortMidiEnumerator::PortMidiEnumerator(UserSettingsPointer pConfig)
 
 PortMidiEnumerator::~PortMidiEnumerator() {
     qDebug() << "Deleting PortMIDI devices...";
-    QListIterator<Controller*> dev_it(m_devices);
-    while (dev_it.hasNext()) {
-        delete dev_it.next();
-    }
+    qDeleteAll(m_devices);
+    m_devices.clear();
     PmError err = Pm_Terminate();
     // Based on reading the source, it's not possible for this to fail.
     if (err != pmNoError) {
@@ -180,16 +195,92 @@ bool shouldLinkInputToOutput(const QString& input_name,
 /// simplify a lot of code, we're going to aggregate these two streams into a
 /// single full-duplex device.
 QList<Controller*> PortMidiEnumerator::queryDevices() {
-    qDebug() << "Scanning PortMIDI devices:";
+    qDeleteAll(m_devices);
+    m_devices.clear();
 
-    int iNumDevices = Pm_CountDevices();
+    QList<Controller*> controllers;
+    const QList<DevicePair> devicePairs = findDevicePairs();
+    for (const DevicePair& devicePair : devicePairs) {
+        controllers.append(createController(devicePair));
+    }
+    return controllers;
+}
 
-    QListIterator<Controller*> dev_it(m_devices);
-    while (dev_it.hasNext()) {
-        delete dev_it.next();
+PortMidiController* PortMidiEnumerator::createController(const DevicePair& devicePair) {
+    auto* pController = new PortMidiController(devicePair.pInputInfo,
+            devicePair.pOutputInfo,
+            devicePair.inputIndex,
+            devicePair.outputIndex);
+    m_devices.append(pController);
+    return pController;
+}
+
+ControllerEnumerator::DeviceChanges PortMidiEnumerator::rescanDevices() {
+    const QSet<QString> removedDeviceNames = std::exchange(m_removedDeviceNames, {});
+
+    // Controllers that are still there take precedence over unplugged ones with
+    // the same name.
+    QList<PortMidiController*> controllers = m_devices;
+    std::stable_partition(controllers.begin(),
+            controllers.end(),
+            [](const PortMidiController* pController) {
+                return pController->isConnected();
+            });
+    QSet<PortMidiController*> previouslyConnected;
+
+    // PortMidi only finds new devices after it has been reinitialized. This
+    // invalidates all of its streams and device infos, but only takes a moment.
+    for (auto* pController : std::as_const(controllers)) {
+        if (pController->isConnected()) {
+            previouslyConnected.insert(pController);
+        }
+        pController->detachDevices();
+    }
+    Pm_Terminate();
+    const PmError err = Pm_Initialize();
+    if (err != pmNoError) {
+        qWarning() << "PortMidi error:" << Pm_GetErrorText(err);
     }
 
-    m_devices.clear();
+    DeviceChanges changes;
+    QList<DevicePair> devicePairs = findDevicePairs();
+    for (auto* pController : std::as_const(controllers)) {
+        const auto it = std::find_if(devicePairs.cbegin(),
+                devicePairs.cend(),
+                [pController](const DevicePair& devicePair) {
+                    return pController->matchesInputDevice(devicePair.pInputInfo);
+                });
+        const bool wasConnected = previouslyConnected.contains(pController);
+        if (it == devicePairs.cend()) {
+            if (wasConnected) {
+                changes.removed.append(pController);
+            }
+            continue;
+        }
+        pController->attachDevices(it->pInputInfo,
+                it->pOutputInfo,
+                it->inputIndex,
+                it->outputIndex);
+        devicePairs.erase(it);
+
+        if (!wasConnected || pController->usesAnyDevice(removedDeviceNames)) {
+            changes.returned.append(pController);
+        } else if (pController->isOpen() && !pController->resumeDevices()) {
+            // Set it up from scratch
+            changes.returned.append(pController);
+        }
+    }
+    for (const DevicePair& devicePair : std::as_const(devicePairs)) {
+        changes.added.append(createController(devicePair));
+    }
+    return changes;
+}
+
+QList<PortMidiEnumerator::DevicePair> PortMidiEnumerator::findDevicePairs() const {
+    qDebug() << "Scanning PortMIDI devices:";
+
+    QList<DevicePair> devicePairs;
+    int iNumDevices = Pm_CountDevices();
 
     const PmDeviceInfo* inputDeviceInfo = nullptr;
     const PmDeviceInfo* outputDeviceInfo = nullptr;
@@ -257,13 +348,11 @@ QList<Controller*> PortMidiEnumerator::queryDevices() {
         // (outputDeviceInfo == NULL) or we've found a matching output MIDI
         // device (outputDeviceInfo != NULL).
 
-        //.... so create our (aggregate) MIDI device!
-        PortMidiController* currentDevice =
-                new PortMidiController(inputDeviceInfo,
-                        outputDeviceInfo,
-                        inputDevIndex,
-                        outputDevIndex);
-        m_devices.push_back(currentDevice);
+        //.... so that's our (aggregate) MIDI device!
+        devicePairs.append(DevicePair{inputDeviceInfo,
+                outputDeviceInfo,
+                inputDevIndex,
+                outputDevIndex});
     }
-    return m_devices;
+    return devicePairs;
 }

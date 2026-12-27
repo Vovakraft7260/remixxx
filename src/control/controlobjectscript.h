@@ -26,6 +26,11 @@ class ControlObjectScript : public ControlProxy {
             return m_scriptConnections.first(); };
     void disconnectAllConnectionsToFunction(const QJSValue& function);
 
+    /// Execute the callbacks of all connections with the current value
+    void executeAllConnections() {
+        slotValueChanged(get(), nullptr);
+    }
+
     // Called from update();
     void emitValueChanged() override {
         emit trigger(get(), this);

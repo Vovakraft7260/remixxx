@@ -16,6 +16,8 @@ PortMidiController::PortMidiController(const PmDeviceInfo* inputDeviceInfo,
                                             ? inputDeviceInfo->name
                                             : outputDeviceInfo->name)
                           : kUnknownControllerName),
+          m_productString((inputDeviceInfo || outputDeviceInfo) ? getName() : QString()),
+          m_connected(false),
           m_cReceiveMsg_index(0),
           m_bInSysex(false) {
     for (int k = 0; k < MIXXX_PORTMIDI_BUFFER_LEN; ++k) {
@@ -25,22 +27,50 @@ PortMidiController::PortMidiController(const PmDeviceInfo* inputDeviceInfo,
     // Note: We prepend the input stream's index to the device's name to prevent
     // duplicate devices from causing mayhem.
     //setDeviceName(QString("%1. %2").arg(QString::number(m_iInputDeviceIndex), inputDeviceInfo->name));
-    if (inputDeviceInfo) {
-        setInputDevice(inputDeviceInfo->input);
-        m_pInputDevice.reset(new PortMidiDevice(
-            inputDeviceInfo, inputDeviceIndex));
-    }
-    if (outputDeviceInfo) {
-        setOutputDevice(outputDeviceInfo->output);
-        m_pOutputDevice.reset(new PortMidiDevice(
-            outputDeviceInfo, outputDeviceIndex));
-    }
+    attachDevices(inputDeviceInfo, outputDeviceInfo, inputDeviceIndex, outputDeviceIndex);
 }
 
 PortMidiController::~PortMidiController() {
     if (isOpen()) {
         close();
     }
+}
+
+bool PortMidiController::matchesInputDevice(const PmDeviceInfo* pInputDeviceInfo) const {
+    return getName() == QString::fromLocal8Bit(pInputDeviceInfo->name);
+}
+
+bool PortMidiController::usesAnyDevice(const QSet<QString>& deviceNames) const {
+    return deviceNames.contains(getName()) || deviceNames.contains(m_outputDeviceName);
+}
+
+void PortMidiController::detachDevices() {
+    closeDevices();
+    m_pInputDevice.reset();
+    m_pOutputDevice.reset();
+    m_connected.store(false);
+}
+
+void PortMidiController::attachDevices(const PmDeviceInfo* inputDeviceInfo,
+        const PmDeviceInfo* outputDeviceInfo,
+        int inputDeviceIndex,
+        int outputDeviceIndex) {
+    if (inputDeviceInfo) {
+        setInputDevice(inputDeviceInfo->input);
+        m_pInputDevice.reset(new PortMidiDevice(
+                inputDeviceInfo, inputDeviceIndex));
+    }
+    if (outputDeviceInfo) {
+        setOutputDevice(outputDeviceInfo->output);
+        m_pOutputDevice.reset(new PortMidiDevice(
+                outputDeviceInfo, outputDeviceIndex));
+        m_outputDeviceName = QString::fromLocal8Bit(outputDeviceInfo->name);
+    }
+    m_connected.store(inputDeviceInfo || outputDeviceInfo);
+}
+
+bool PortMidiController::resumeDevices() {
+    return openDevices();
 }
 
 int PortMidiController::open(const QString& resourcePath) {
@@ -53,6 +83,21 @@ int PortMidiController::open(const QString& resourcePath) {
         return -1;
     }
 
+    if (!m_pInputDevice && !m_pOutputDevice) {
+        qCWarning(m_logBase) << "PortMIDI device" << getName() << "is not connected";
+        return -1;
+    }
+
+    if (!openDevices()) {
+        return -2;
+    }
+    startEngine();
+    applyMapping(resourcePath);
+    setOpen(true);
+    return 0;
+}
+
+bool PortMidiController::openDevices() {
     m_bInSysex = false;
     m_cReceiveMsg_index = 0;
 
@@ -64,7 +109,7 @@ int PortMidiController::open(const QString& resourcePath) {
 
         if (err != pmNoError) {
             qCWarning(m_logBase) << "PortMidi error:" << Pm_GetErrorText(err);
-            return -2;
+            return false;
         }
     }
     if (m_pOutputDevice && isOutputDevice()) {
@@ -75,13 +120,12 @@ int PortMidiController::open(const QString& resourcePath) {
         PmError err = m_pOutputDevice->openOutput();
         if (err != pmNoError) {
             qCWarning(m_logBase) << "PortMidi error:" << Pm_GetErrorText(err);
-            return -2;
+            // Don't leave the input open, or it can't be opened again.
+            closeDevices();
+            return false;
         }
     }
-    startEngine();
-    applyMapping(resourcePath);
-    setOpen(true);
-    return 0;
+    return true;
 }
 
 int PortMidiController::close() {
@@ -93,13 +137,19 @@ int PortMidiController::close() {
     stopEngine();
     MidiController::close();
 
-    int result = 0;
+    const bool closed = closeDevices();
+    setOpen(false);
+    return closed ? 0 : -1;
+}
+
+bool PortMidiController::closeDevices() {
+    bool success = true;
 
     if (m_pInputDevice && m_pInputDevice->isOpen()) {
         PmError err = m_pInputDevice->close();
         if (err != pmNoError) {
             qCWarning(m_logBase) << "PortMidi error:" << Pm_GetErrorText(err);
-            result = -1;
+            success = false;
         }
     }
 
@@ -107,12 +157,11 @@ int PortMidiController::close() {
         PmError err = m_pOutputDevice->close();
         if (err != pmNoError) {
             qCWarning(m_logBase) << "PortMidi error:" << Pm_GetErrorText(err);
-            result = -1;
+            success = false;
         }
     }
 
-    setOpen(false);
-    return result;
+    return success;
 }
 
 bool PortMidiController::poll() {

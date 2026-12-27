@@ -94,6 +94,7 @@ case "$1" in
             fonts-open-sans \
             g++ \
             lcov \
+            libasound2-dev \
             libavformat-dev \
             libbenchmark-dev \
             libchromaprint-dev \

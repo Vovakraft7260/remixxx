@@ -25,6 +25,7 @@ case "$1" in
         # released, we could install `dnf-command(builddep)` and then use `dnf
         # builddep mixxx`).
         sudo dnf install -y \
+            alsa-lib-devel \
             appstream \
             ccache \
             chrpath \

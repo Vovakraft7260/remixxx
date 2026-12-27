@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMutex>
+#include <QSet>
 #include <QSharedPointer>
 #include <QTimer>
 #include <memory>
@@ -67,8 +68,18 @@ class ControllerManager : public QObject {
     void slotShutdown();
     /// Calls poll() on all devices that have isPolling() true.
     void slotPollDevices();
+    /// Update the controllers of an enumerator that has noticed a device being
+    /// plugged in or unplugged, and open those that are enabled.
+    void slotRescanDevices(ControllerEnumerator* pEnumerator);
 
   private:
+    /// Load the configured mapping of a controller and open it, if enabled
+    void setUpController(Controller* pController);
+    /// Open a controller that has a mapping.
+    /// @return true on success
+    bool openMappedController(Controller* pController);
+    void suspendUnpluggedController(Controller* pController);
+    void reconnectController(Controller* pController, int remainingAttempts);
     void updateControllerList();
     void startPolling();
     void stopPolling();
@@ -86,4 +97,11 @@ class ControllerManager : public QObject {
     QSharedPointer<MappingInfoEnumerator> m_pMainThreadUserMappingEnumerator;
     QSharedPointer<MappingInfoEnumerator> m_pMainThreadSystemMappingEnumerator;
     bool m_skipPoll;
+    bool m_devicesSetUp;
+    /// Enumerators that noticed a change before the devices were set up
+    QSet<ControllerEnumerator*> m_pendingRescans;
+    /// Unplugged controllers that have been running with their current mapping.
+    /// When they are back, everything stays as it is. Other controllers are
+    /// set up like on startup.
+    QSet<Controller*> m_resumableControllers;
 };

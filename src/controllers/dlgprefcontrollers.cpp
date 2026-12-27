@@ -162,19 +162,18 @@ bool DlgPrefControllers::handleTreeItemClick(QTreeWidgetItem* clickedItem) {
 }
 
 void DlgPrefControllers::rescanControllers() {
-    destroyControllerWidgets();
+    // Only adds pages for new controllers. The existing pages may have changes
+    // that are not applied yet.
     setupControllerWidgets();
 }
 
 void DlgPrefControllers::destroyControllerWidgets() {
-    // NOTE: this assumes that the list of controllers does not change during the lifetime of Mixxx.
-    // This is currently true, but once we support hotplug, we will need better lifecycle management
-    // to keep this dialog and the controllermanager consistent.
-    QList<Controller*> controllerList =
-            m_pControllerManager->getControllerList(false, true);
-    for (auto* pController : std::as_const(controllerList)) {
+    // NOTE: Controllers may be added, but are never deleted during the lifetime of the
+    // ControllerManager.
+    for (auto* pController : std::as_const(m_controllers)) {
         pController->disconnect(this);
     }
+    m_controllers.clear();
     while (!m_controllerPages.isEmpty()) {
         DlgPrefController* pControllerDlg = m_controllerPages.takeLast();
 
@@ -204,6 +203,10 @@ void DlgPrefControllers::setupControllerWidgets() {
     std::sort(controllerList.begin(), controllerList.end(), controllerCompare);
 
     for (auto* pController : std::as_const(controllerList)) {
+        if (m_controllers.contains(pController)) {
+            continue;
+        }
+        m_controllers.insert(pController);
         auto pControllerDlg = make_parented<DlgPrefController>(
                 this, pController, m_pControllerManager, m_pConfig);
         connect(pControllerDlg,
@@ -257,6 +260,12 @@ void DlgPrefControllers::setupControllerWidgets() {
         QFont temp = pControllerTreeItem->font(0);
         temp.setBold(pController->isOpen());
         pControllerTreeItem->setFont(0, temp);
+
+        if (m_pDlgPreferences->isVisible()) {
+            // Pages are filled when the dialog is shown, which is too late for
+            // a controller that has just been plugged in.
+            pControllerDlg->slotUpdate();
+        }
     }
 }
 

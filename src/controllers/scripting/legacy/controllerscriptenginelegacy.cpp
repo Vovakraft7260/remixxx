@@ -337,6 +337,7 @@ bool ControllerScriptEngineLegacy::initialize() {
     QJSValue engineGlobalObject = m_pJSEngine->globalObject();
     ControllerScriptInterfaceLegacy* legacyScriptInterface =
             new ControllerScriptInterfaceLegacy(this, m_logger);
+    m_pScriptInterface = legacyScriptInterface;
 
     auto engine = m_pJSEngine->newQObject(legacyScriptInterface);
     auto meta = m_pJSEngine->newQMetaObject(&ControllerScriptInterfaceLegacy::staticMetaObject);
@@ -650,6 +651,12 @@ void ControllerScriptEngineLegacy::shutdown() {
     m_scriptFunctionPrefixes.clear();
     if (m_pJSEngine) {
         ControllerScriptEngineBase::shutdown();
+    }
+}
+
+void ControllerScriptEngineLegacy::triggerAllConnections() {
+    if (m_pJSEngine && m_pScriptInterface) {
+        m_pScriptInterface->triggerAllConnections();
     }
 }
 
