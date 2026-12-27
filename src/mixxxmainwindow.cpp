@@ -108,6 +108,9 @@ MixxxMainWindow::MixxxMainWindow(std::shared_ptr<mixxx::CoreServices> pCoreServi
           m_supportsGlobalMenuBar(supportsGlobalMenu()),
 #endif
           m_inRebootMixxxView(false),
+#ifndef __APPLE__
+          m_menuBarDlgOpen(false),
+#endif
           m_pDeveloperToolsDlg(nullptr),
           m_pPrefDlg(nullptr),
           m_toolTipsCfg(mixxx::preferences::Tooltips::On) {
@@ -588,6 +591,10 @@ void MixxxMainWindow::initializeWindow() {
 
 #ifndef __APPLE__
 void MixxxMainWindow::alwaysHideMenuBarDlg() {
+    // Switching to full screen while the dialog is open would open it again
+    if (m_menuBarDlgOpen) {
+        return;
+    }
     // Don't show the dialog if the user unchecked "Ask me again"
     if (!m_pCoreServices->getSettings()->getValue<bool>(
                 kMenuBarHintConfigKey, true)) {
@@ -609,7 +616,9 @@ void MixxxMainWindow::alwaysHideMenuBarDlg() {
             "<br>") // line break for some extra margin to the checkbox
                            .arg(hideBtnLabel, showBtnLabel);
 
-    QMessageBox msg;
+    // Without a parent the window manager may put the dialog behind the main
+    // window, which then seems to be frozen because it ignores all input.
+    QMessageBox msg(this);
     msg.setIcon(QMessageBox::Question);
     msg.setWindowTitle(title);
     msg.setText(desc);
@@ -620,7 +629,9 @@ void MixxxMainWindow::alwaysHideMenuBarDlg() {
     QPushButton* pHideBtn = msg.addButton(hideBtnLabel, QMessageBox::AcceptRole);
     QPushButton* pShowBtn = msg.addButton(showBtnLabel, QMessageBox::RejectRole);
     msg.setDefaultButton(pShowBtn);
+    m_menuBarDlgOpen = true;
     msg.exec();
+    m_menuBarDlgOpen = false;
 
     m_pCoreServices->getSettings()->setValue(
             kMenuBarHintConfigKey,
@@ -634,7 +645,7 @@ void MixxxMainWindow::alwaysHideMenuBarDlg() {
 
 QDialog::DialogCode MixxxMainWindow::soundDeviceErrorDlg(
         const QString &title, const QString &text, bool* retryClicked) {
-    QMessageBox msgBox;
+    QMessageBox msgBox(this);
     msgBox.setIcon(QMessageBox::Warning);
     msgBox.setWindowTitle(title);
     msgBox.setText(text);
@@ -733,7 +744,7 @@ QDialog::DialogCode MixxxMainWindow::soundDeviceErrorMsgDlg(
 }
 
 QDialog::DialogCode MixxxMainWindow::noOutputDlg(bool* continueClicked) {
-    QMessageBox msgBox;
+    QMessageBox msgBox(this);
     msgBox.setIcon(QMessageBox::Warning);
     msgBox.setWindowTitle(tr("No Output Devices"));
     msgBox.setText(
@@ -1515,7 +1526,7 @@ void MixxxMainWindow::checkDirectRendering() {
 
     if (!factory->isOpenGlAvailable() && !factory->isOpenGlesAvailable() &&
         pConfig->getValueString(ConfigKey("[Direct Rendering]", "Warned")) != QString("yes")) {
-        QMessageBox::warning(nullptr,
+        QMessageBox::warning(this,
                 tr("OpenGL Direct Rendering"),
                 tr("Direct rendering is not enabled on your machine.<br><br>"
                    "This means that the waveform displays will be very<br>"

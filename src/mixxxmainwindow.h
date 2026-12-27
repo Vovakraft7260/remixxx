@@ -146,6 +146,9 @@ class MixxxMainWindow : public QMainWindow {
     const bool m_supportsGlobalMenuBar;
 #endif
     bool m_inRebootMixxxView;
+#ifndef __APPLE__
+    bool m_menuBarDlgOpen;
+#endif
 
     DlgDeveloperTools* m_pDeveloperToolsDlg;
 
