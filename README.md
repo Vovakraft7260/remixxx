@@ -1,118 +1,114 @@
-# Mixxx
+# Remixxx
 
-[![GitHub latest tag](https://img.shields.io/github/tag/mixxxdj/mixxx.svg)](https://mixxx.org/download)
-[![Packaging status](https://repology.org/badge/tiny-repos/mixxx.svg)](https://repology.org/metapackage/mixxx/versions)
-[![Build status](https://github.com/mixxxdj/mixxx/actions/workflows/build.yml/badge.svg)](https://github.com/mixxxdj/mixxx/actions/workflows/build.yml)
-[![Coverage status](https://coveralls.io/repos/github/mixxxdj/mixxx/badge.svg)](https://coveralls.io/github/mixxxdj/mixxx)
-[![Zulip chat](https://img.shields.io/badge/zulip-join_chat-brightgreen.svg)](https://mixxx.zulipchat.com)
-[![Donate](https://img.shields.io/opencollective/all/mixxx?label=Donate)](https://mixxx.org/donate)
+![Remixxx icon](res/images/icons/64x64/apps/mixxx.png)
 
-[Mixxx] is Free DJ software that gives you everything you need to perform live
-DJ mixes. Mixxx works on GNU/Linux, Windows, and macOS.
+Free, open source DJ software for Linux, forked from [Mixxx].
 
-## Quick Start
+> **Remixxx is a fork of Mixxx, and most of the additions are made with AI.**
+> Nearly everything here is the work of the [Mixxx] team and its contributors.
+> The features added on top are directed by the Remixxx maintainer and mostly
+> written by an AI assistant (Claude). Remixxx is not made or supported by the
+> Mixxx team.
 
-To get started with Mixxx:
+The goal: less preparation, no restarts during a set, a modern look, and smooth
+running on weak laptops, without losing anything that already works in Mixxx.
 
-1. For live use, [download the latest stable version][download-stable].
-2. For experimentation and testing, [download a development release][download-testing].
-3. To live on the bleeding edge, clone the repo: `git clone https://github.com/mixxxdj/mixxx.git`
+**Status: early development.** Remixxx is based on Mixxx 2.6.1. The additions
+have only been tested on Ubuntu with a generated song, not yet with real music,
+a controller or a live set. For a gig, use [Mixxx][download-stable].
 
-## Bug tracker
+## What Remixxx adds
 
-The Mixxx team uses [Github Issues][issues] to manage Mixxx development.
+These work today, on top of everything in Mixxx 2.6.1:
 
-Have a bug or feature request? [File a bug on Github][fileabug].
+- **Bar lines on the waveform.** The first beat of each bar stands out from the
+  other beats. You set bar 1 yourself, and it works for songs in 4/4.
+- **More beatgrid buttons.** Set bar 1 at the play position, move the bars by one
+  beat, or move the grid by half a beat, left or right. The LateNight and Tango
+  skins have all the buttons, Deere has a smaller set, and Shade has none.
 
-Want to get involved in Mixxx development? Assign yourself a bug from the [easy
-bug list][easybugs] and get started!
-Read [CONTRIBUTING](CONTRIBUTING.md) for more information.
+![Waveform with bar lines, next to the beatgrid buttons](.github/images/bar-lines.png)
 
-## Building Mixxx
+## Planned
 
-First, open a terminal (on Windows, use "**x64 Native Tools Command Prompt for
-[VS 2022][visualstudio2022]**"), download the mixxx
-source code and navigate to it:
+None of these are ready yet:
 
-    $ git clone https://github.com/mixxxdj/mixxx.git
-    $ cd mixxx
+- Reconnect a controller without restarting
+- Set where a mix in or mix out ends, and get a hotcue 32 beats before it
+- Analyze songs automatically when they are added to a chosen crate, including bar 1
+- Add song requests during a set without restarting
+- Colored song sections on the waveform
+- Automatic hotcues
+- A new look
+- An easy Fedora install
 
-Download the required dependencies and set up the build environment by running the
-corresponding command for your operating system:
+## Build it on Fedora
 
-| Platform | Command | Requirements |
-| -- | ------- | ------------ |
-| Windows | `tools\windows_buildenv.bat` | ~2.5 GB download, ~9 GB disk space |
-| macOS | `source tools/macos_buildenv.sh setup` | ~1.5 GB download, ~3 GB disk space |
-| Debian/Ubuntu | `tools/debian_buildenv.sh setup` | ~200 MB download, ~1 GB disk space |
-| Fedora | `tools/rpm_buildenv.sh setup` | ~200 MB download, ~1 GB disk space |
-| Flatpak | `tools/flatpak_buildenv.sh setup` | ~2.6 GB download, ~5 GB disk space |
-| Other Linux distros | See the [wiki article](https://github.com/mixxxdj/mixxx/wiki/Compiling%20on%20Linux) | |
+There is no ready-made package yet, and these steps have not been confirmed on
+Fedora.
 
-To build Mixxx, run
+1. Download the code:
 
-    $ mkdir build
-    $ cd build
-    $ cmake ..
-    $ cmake --build .
+   ```sh
+   git clone -b remixxx https://github.com/vovakraft7260/remixxx.git
+   ```
 
-There should now be a `mixxx` executable in the current directory that you can
-run. Alternatively, can generate a package using `cpack`.
+2. Go into the folder:
 
-For building and installing Mixxx as a Flatpak, check the documentation in [packaging/flatpak/README.md](packaging/flatpak/README.md).
+   ```sh
+   cd remixxx
+   ```
 
-Detailed build instructions for each target OS can be found [on the wiki](https://github.com/mixxxdj/mixxx/wiki#compile-mixxx-from-source-code)
+3. Install what the build needs. This also adds the RPM Fusion repository:
 
-## Documentation
+   ```sh
+   tools/rpm_buildenv.sh setup
+   ```
 
-For help using Mixxx, there are a variety of options:
+4. Prepare the build:
 
-- [Mixxx manual][manual]
-- [Mixxx wiki][wiki]
-- [Hardware Compatibility]
-- [Creating Skins]
+   ```sh
+   cmake -S . -B build -G Ninja
+   ```
 
-## Translation
+5. Build it:
 
-Help to spread Mixxx with translations into more languages, as well as to update and ensure the accuracy of existing translations.
+   ```sh
+   cmake --build build
+   ```
 
-- [Help translate content]
-- [Mixxx i18n wiki]
-- [Mixxx localization forum]
-- [Mixxx glossary]
+6. Start it with its own settings folder, so it stays separate from your
+   normal Mixxx library:
 
-## Community
+   ```sh
+   ./build/mixxx --settings-path ~/.remixxx
+   ```
 
-Mixxx is a vibrant community of hackers, DJs and artists. To keep track of
-development and community news:
+The program file is still called `mixxx`. For other systems, see the
+[Mixxx build guide][build-guide] and use the code from this repository.
 
-- Chat with us on [Zulip][zulip].
-- Follow us on [Mastodon], [Bluesky] and [Facebook].
-- Subscribe to the [Mixxx Blog][blog].
-- Post on the [Mixxx forums][discourse].
+## Help
 
-## License
+Remixxx works like Mixxx, so the [Mixxx manual][manual] and [Mixxx wiki][wiki]
+cover everything except the additions above.
 
-Mixxx is released under the GPLv2. See the LICENSE file for a full copy of the
-license.
+Please don't report Remixxx problems to the Mixxx team. If a problem also happens
+in the original Mixxx, report it [to Mixxx][mixxx-issues].
+
+## Credits and license
+
+Remixxx exists because of the [Mixxx] team and everyone who has contributed to
+it since 2001. If you find it useful, consider
+[donating to Mixxx][donate].
+
+Like Mixxx, Remixxx is free software under the GNU General Public License,
+version 2 or later. See [LICENSE](LICENSE) for the full text and the licenses of
+the included libraries.
 
 [mixxx]: https://mixxx.org
 [download-stable]: https://mixxx.org/download/#stable
-[download-testing]: https://mixxx.org/download/#testing
-[issues]: https://github.com/mixxxdj/mixxx/issues
-[fileabug]: https://github.com/mixxxdj/mixxx/issues/new/choose
-[mastodon]: https://floss.social/@mixxx
-[Bluesky]: https://bsky.app/profile/mixxx.bsky.social
-[facebook]: https://www.facebook.com/pages/Mixxx-DJ-Software/21723485212
-[blog]: https://mixxx.org/news/
+[build-guide]: https://github.com/mixxxdj/mixxx/wiki#compile-mixxx-from-source-code
 [manual]: https://manual.mixxx.org/
 [wiki]: https://github.com/mixxxdj/mixxx/wiki
-[visualstudio2022]: https://docs.microsoft.com/visualstudio/install/install-visual-studio?view=vs-2022
-[easybugs]: https://github.com/mixxxdj/mixxx/issues?q=is%3Aopen+is%3Aissue+label%3Aeasy
-[creating skins]: https://mixxx.org/wiki/doku.php/Creating-Skins
-[help translate content]: https://explore.transifex.com/mixxx-dj-software/
-[Mixxx i18n wiki]: https://github.com/mixxxdj/mixxx/wiki/Internationalization
-[Mixxx localization forum]: https://mixxx.discourse.group/c/translation/13
-[hardware compatibility]: https://manual.mixxx.org/2.3/en/hardware/manuals.html
-[zulip]: https://mixxx.zulipchat.com/
-[discourse]: https://mixxx.discourse.group/
+[mixxx-issues]: https://github.com/mixxxdj/mixxx/issues
+[donate]: https://mixxx.org/donate
