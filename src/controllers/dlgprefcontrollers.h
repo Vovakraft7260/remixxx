@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QSet>
 #include <memory>
 
 #include "controllers/ui_dlgprefcontrollersdlg.h"
@@ -7,6 +8,7 @@
 #include "preferences/usersettings.h"
 #include "util/parented_ptr.h"
 
+class Controller;
 class ControlProxy;
 class DlgPreferences;
 class DlgPrefController;
@@ -61,6 +63,9 @@ class DlgPrefControllers : public DlgPreferencePage, public Ui::DlgPrefControlle
     QTreeWidgetItem* m_pControllersRootItem;
     QList<DlgPrefController*> m_controllerPages;
     QList<QTreeWidgetItem*> m_controllerTreeItems;
+    /// The controllers that have a page. They live as long as the
+    /// ControllerManager, also when they are unplugged.
+    QSet<Controller*> m_controllers;
 
     const parented_ptr<ControlProxy> m_pNumDecks;
     const parented_ptr<ControlProxy> m_pNumSamplers;

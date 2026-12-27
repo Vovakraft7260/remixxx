@@ -649,7 +649,9 @@ void DlgPrefController::slotUpdate() {
     // checkbox if there is a valid mapping saved in the mixxx.cfg file.
     // However, the checkbox should only be checked if the device is currently enabled.
     // TODO fix in slotMappingSelected()?
-    m_ui.chkEnabledDevice->setChecked(m_pController->isOpen());
+    // An unplugged controller that is opened again when it is back is enabled, too.
+    m_ui.chkEnabledDevice->setChecked(
+            m_pController->isOpen() || m_pController->isWaitingForReconnect());
 
     // If the controller is not mappable, disable the input and output mapping
     // sections and the learning wizard button.

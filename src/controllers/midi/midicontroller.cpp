@@ -1,6 +1,7 @@
 #include "controllers/midi/midicontroller.h"
 
 #include <QJSValue>
+#include <QScopeGuard>
 #include <algorithm>
 
 #include "control/controlobject.h"
@@ -16,6 +17,7 @@
 #include "moc_midicontroller.cpp"
 #include "util/make_const_iterator.h"
 #include "util/math.h"
+#include "util/time.h"
 
 const QString kMakeInputHandlerError = QStringLiteral(
         "Invalid timer callback provided to midi.makeInputHandler. "
@@ -93,7 +95,37 @@ QList<LegacyControllerMapping::ScreenInfo> MidiController::getMappingInfoScreens
 
 int MidiController::close() {
     destroyOutputHandlers();
+    // The second half of a 14-bit message is not going to arrive anymore
+    m_fourteen_bit_queued_mappings.clear();
     return 0;
+}
+
+void MidiController::refreshFeedback() {
+    Controller::refreshFeedback();
+    // applyMapping() has tried this already, but outputs are not sent before
+    // the controller is marked as open.
+    updateAllOutputs();
+}
+
+void MidiController::releaseHeldButtons() {
+    const mixxx::Duration now = mixxx::Time::elapsed();
+    const QList<MidiKey> heldButtons = m_heldButtons.takeHeld(now);
+    if (!m_pMapping || isLearning()) {
+        return;
+    }
+    for (const MidiKey& noteOn : heldButtons) {
+        // Buttons are released either by Note Off or by Note On with value 0.
+        // Send only what the mapping expects, because some scripts would take
+        // the other one for another press.
+        const MidiKey noteOff(MidiUtils::statusFromOpCodeAndChannel(MidiOpCode::NoteOff,
+                                      MidiUtils::channelFromStatus(noteOn.status)),
+                noteOn.control);
+        const bool useNoteOff = m_pMapping->getInputMappings().contains(noteOff.key);
+        receivedShortMessage(useNoteOff ? noteOff.status : noteOn.status,
+                noteOn.control,
+                0,
+                now);
+    }
 }
 
 bool MidiController::matchMapping(const MappingInfo& mapping) {
@@ -300,6 +332,11 @@ void MidiController::receivedShortMessage(unsigned char status,
 
     MidiKey mappingKey(status, control);
     triggerActivity();
+    m_heldButtons.track(status, control, value, mixxx::Time::elapsed());
+    reconnectState()->setHandlingKnobMessage(opCode == MidiOpCode::ControlChange ||
+            opCode == MidiOpCode::PitchBendChange);
+    const auto knobMessageGuard = qScopeGuard(
+            [this] { reconnectState()->setHandlingKnobMessage(false); });
     if (isLearning()) {
         emit messageReceived(status, control, value);
 
@@ -478,6 +515,8 @@ void MidiController::processInputMapping(const MidiInputMapping& mapping,
         opCode = MidiOpCode::NoteOn;
     }
 
+    const bool ignoreForReconnect = reconnectState()->shouldIgnoreWrite(
+            *pCO, pCO->getParameterForMidi(newValue));
     if (mapping.options.testFlag(MidiOption::SoftTakeover)) {
         // This is the only place to enable it if it isn't already.
         auto* pControlPotmeter = qobject_cast<ControlPotmeter*>(pCO);
@@ -488,6 +527,9 @@ void MidiController::processInputMapping(const MidiInputMapping& mapping,
         if (m_st.ignore(pCO, pCO->getParameterForMidi(newValue))) {
             return;
         }
+    }
+    if (ignoreForReconnect) {
+        return;
     }
     pCO->setValueFromMidi(static_cast<MidiOpCode>(opCode), newValue);
 }

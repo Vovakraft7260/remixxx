@@ -4,6 +4,7 @@
 
 #include "controllers/controller.h"
 #include "controllers/midi/legacymidicontrollermapping.h"
+#include "controllers/midi/midiheldbuttons.h"
 #include "controllers/midi/midimessage.h"
 #include "controllers/softtakeover.h"
 
@@ -84,6 +85,8 @@ class MidiController : public Controller {
 
     bool applyMapping(const QString& resourcePath) override;
     int close() override;
+    void releaseHeldButtons() override;
+    void refreshFeedback() override;
 
   protected slots:
     virtual void receivedShortMessage(
@@ -121,6 +124,7 @@ class MidiController : public Controller {
     QList<MidiOutputHandler*> m_outputs;
     std::unique_ptr<LegacyMidiControllerMapping> m_pMapping;
     SoftTakeoverCtrl m_st;
+    MidiHeldButtons m_heldButtons;
     QList<QPair<MidiInputMapping, unsigned char>> m_fourteen_bit_queued_mappings;
 
     // So it can access sendShortMsg()

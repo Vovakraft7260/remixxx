@@ -4,6 +4,7 @@
 #include <QJSEngine>
 #include <QJSValue>
 #include <QMessageBox>
+#include <QPointer>
 #include <memory>
 #ifdef MIXXX_USE_QML
 #include <QMetaMethod>
@@ -13,6 +14,7 @@
 #include "controllers/legacycontrollermapping.h"
 #include "controllers/scripting/controllerscriptenginebase.h"
 
+class ControllerScriptInterfaceLegacy;
 #ifdef MIXXX_USE_QML
 class QQuickItem;
 class ControllerRenderingEngine;
@@ -35,6 +37,10 @@ class ControllerScriptEngineLegacy : public ControllerScriptEngineBase {
     bool initialize() override;
 
     bool handleIncomingData(const QByteArray& data);
+
+    /// Call all callbacks which the script has connected to controls, as if the
+    /// controls had just changed.
+    void triggerAllConnections();
 
     /// Wrap a string of JS code in an anonymous function. This allows any JS
     /// string that evaluates to a function to be used in MIDI mapping XML files
@@ -116,6 +122,8 @@ class ControllerScriptEngineLegacy : public ControllerScriptEngineBase {
             bool bFatalError = false);
     void watchFilePath(const QString& path);
 
+    // Owned by the JS engine
+    QPointer<ControllerScriptInterfaceLegacy> m_pScriptInterface;
     QJSValue m_makeArrayBufferWrapperFunction;
     QList<QString> m_scriptFunctionPrefixes;
 #ifdef MIXXX_USE_QML

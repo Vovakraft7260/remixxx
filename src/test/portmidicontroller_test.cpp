@@ -157,6 +157,63 @@ TEST_F(PortMidiControllerTest, OpenClose) {
     EXPECT_FALSE(m_pController->isOpen());
 };
 
+TEST_F(PortMidiControllerTest, OutputOpenFailureClosesInput) {
+    bool inputOpen = false;
+    EXPECT_CALL(*m_mockInput, openInput(_)).WillRepeatedly([&](int32_t) {
+        inputOpen = true;
+        return pmNoError;
+    });
+    EXPECT_CALL(*m_mockInput, isOpen()).WillRepeatedly([&] { return inputOpen; });
+    EXPECT_CALL(*m_mockInput, close()).WillOnce([&] {
+        inputOpen = false;
+        return pmNoError;
+    });
+    EXPECT_CALL(*m_mockOutput, openOutput()).WillOnce(Return(pmHostError));
+    EXPECT_CALL(*m_mockOutput, isOpen()).WillRepeatedly(Return(false));
+
+    openDevice();
+    EXPECT_FALSE(m_pController->isOpen());
+    EXPECT_FALSE(inputOpen);
+}
+
+TEST_F(PortMidiControllerTest, UnpluggedControllerStaysAlive) {
+    // The names have to stay valid, because the infos are used again below
+    char inputDeviceName[] = "Test Input Device";
+    char outputDeviceName[] = "Test Output Device";
+    m_inputDeviceInfo.name = inputDeviceName;
+    m_outputDeviceInfo.name = outputDeviceName;
+
+    EXPECT_CALL(*m_mockInput, openInput(_)).WillOnce(Return(pmNoError));
+    EXPECT_CALL(*m_mockInput, isOpen()).WillRepeatedly(Return(true));
+    EXPECT_CALL(*m_mockInput, close()).WillOnce(Return(pmNoError));
+    EXPECT_CALL(*m_mockOutput, openOutput()).WillOnce(Return(pmNoError));
+    EXPECT_CALL(*m_mockOutput, isOpen()).WillRepeatedly(Return(true));
+    EXPECT_CALL(*m_mockOutput, close()).WillOnce(Return(pmNoError));
+
+    openDevice();
+    EXPECT_TRUE(m_pController->isConnected());
+    // The mocks are deleted here
+    m_pController->detachDevices();
+    EXPECT_FALSE(m_pController->isConnected());
+    EXPECT_TRUE(m_pController->isOpen());
+
+    // Nothing of this may access the devices
+    pollDevice();
+    m_pController->sendShortMsg(0x90, 0x3C, 0x40);
+    EXPECT_EQ(QStringLiteral("Test Input Device"), m_pController->getProductString());
+    closeDevice();
+    EXPECT_FALSE(m_pController->isOpen());
+    openDevice();
+    EXPECT_FALSE(m_pController->isOpen());
+
+    // Plugged in again
+    EXPECT_TRUE(m_pController->matchesInputDevice(&m_inputDeviceInfo));
+    m_pController->attachDevices(&m_inputDeviceInfo, &m_outputDeviceInfo, 3, 4);
+    EXPECT_TRUE(m_pController->isConnected());
+    EXPECT_TRUE(m_pController->usesAnyDevice({QStringLiteral("Test Output Device")}));
+    EXPECT_FALSE(m_pController->usesAnyDevice({QStringLiteral("Other Device")}));
+}
+
 TEST_F(PortMidiControllerTest, WriteShort) {
     // Note that Pm_WriteShort takes an int32_t formatted as 0x00B2B1SS where SS
     // is the status byte, B1 is the first message byte and B2 is the second

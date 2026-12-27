@@ -100,6 +100,14 @@ class MidiControllerTest : public MixxxTest {
         m_pController->m_pScriptEngineLegacy->shutdown();
     }
 
+    void releaseHeldButtons() {
+        m_pController->releaseHeldButtons();
+    }
+
+    void refreshFeedback() {
+        m_pController->refreshFeedback();
+    }
+
     std::shared_ptr<LegacyMidiControllerMapping> m_pMapping;
     QScopedPointer<MockMidiController> m_pController;
 };
@@ -689,4 +697,94 @@ TEST_F(MidiControllerTest, JSInputHandler_ErrorWhenStatusIsTooSmall) {
             "midi.makeInputHandler(0x7F, 0x00, (channel, control, value, status) => {})");
     ASSERT_TRUE(isError);
     EXPECT_EQ(getInputMappingCount(), 0);
+}
+
+TEST_F(MidiControllerTest, Unplugged_HeldButtonIsReleased) {
+    ConfigKey heldKey("[Channel1]", "cue_default");
+    ConfigKey noteOffKey("[Channel2]", "cue_default");
+    ControlPushButton held(heldKey);
+    ControlPushButton heldWithNoteOff(noteOffKey);
+    addMapping(MidiInputMapping(MidiKey(0x90, 0x01), MidiOptions(), heldKey));
+    addMapping(MidiInputMapping(MidiKey(0x91, 0x01), MidiOptions(), noteOffKey));
+    addMapping(MidiInputMapping(MidiKey(0x81, 0x01), MidiOptions(), noteOffKey));
+    m_pController->setMapping(m_pMapping);
+
+    receivedShortMessage(0x90, 0x01, 0x7F);
+    receivedShortMessage(0x91, 0x01, 0x7F);
+    EXPECT_TRUE(held.toBool());
+    EXPECT_TRUE(heldWithNoteOff.toBool());
+
+    releaseHeldButtons();
+    EXPECT_FALSE(held.toBool());
+    EXPECT_FALSE(heldWithNoteOff.toBool());
+}
+
+TEST_F(MidiControllerTest, Unplugged_ReleasedButtonIsLeftAlone) {
+    ConfigKey key("[Channel1]", "cue_default");
+    ControlPushButton button(key);
+    addMapping(MidiInputMapping(MidiKey(0x90, 0x01), MidiOptions(), key));
+    m_pController->setMapping(m_pMapping);
+
+    receivedShortMessage(0x90, 0x01, 0x7F);
+    receivedShortMessage(0x80, 0x01, 0x00);
+    // e.g. pressed with the mouse
+    button.set(1);
+    releaseHeldButtons();
+    EXPECT_TRUE(button.toBool());
+}
+
+TEST_F(MidiControllerTest, Reconnected_FadersDoNotJump) {
+    ConfigKey xmlKey("[Channel1]", "volume");
+    ConfigKey scriptKey("[Channel2]", "volume");
+    ControlPotmeter xmlVolume(xmlKey, 0.0, 1.0);
+    ControlPotmeter scriptVolume(scriptKey, 0.0, 1.0);
+    addMapping(MidiInputMapping(MidiKey(0xB0, 0x01), MidiOptions(), xmlKey));
+    m_pController->setMapping(m_pMapping);
+    ASSERT_FALSE(evaluateAndAssert(
+            "midi.makeInputHandler(0xB1, 0x01, (channel, control, value, status) => {"
+            "engine.setValue('[Channel2]', 'volume', value / 127);"
+            "})"));
+    xmlVolume.set(1.0);
+    scriptVolume.set(1.0);
+
+    m_pController->reconnectState()->startTakeover();
+    receivedShortMessage(0xB0, 0x01, 0x00);
+    receivedShortMessage(0xB1, 0x01, 0x00);
+    EXPECT_DOUBLE_EQ(1.0, xmlVolume.get());
+    EXPECT_DOUBLE_EQ(1.0, scriptVolume.get());
+
+    // Picked up at the current value
+    receivedShortMessage(0xB0, 0x01, 0x7F);
+    receivedShortMessage(0xB1, 0x01, 0x7F);
+    receivedShortMessage(0xB0, 0x01, 0x00);
+    receivedShortMessage(0xB1, 0x01, 0x00);
+    EXPECT_DOUBLE_EQ(0.0, xmlVolume.get());
+    EXPECT_DOUBLE_EQ(0.0, scriptVolume.get());
+}
+
+TEST_F(MidiControllerTest, Reconnected_InitKeepsControlsAndRefreshesLights) {
+    ControlPushButton effect(ConfigKey("[EffectRack1_EffectUnit1]", "enabled"));
+    effect.setButtonMode(mixxx::control::ButtonMode::Toggle);
+    effect.set(1);
+    m_pController->setMapping(m_pMapping);
+
+    m_pController->reconnectState()->setWritesSuppressed(true);
+    ASSERT_FALSE(evaluateAndAssert(
+            "engine.setValue('[EffectRack1_EffectUnit1]', 'enabled', 0);"
+            "engine.setParameter('[EffectRack1_EffectUnit1]', 'enabled', 0);"
+            "engine.reset('[EffectRack1_EffectUnit1]', 'enabled');"
+            "engine.makeConnection('[EffectRack1_EffectUnit1]', 'enabled', (value) => {"
+            "midi.sendShortMsg(0x90, 0x10, value ? 0x7F : 0x00);"
+            "});"));
+    EXPECT_CALL(*m_pController, sendShortMsg(0x90, 0x10, 0x7F)).Times(1);
+    refreshFeedback();
+    EXPECT_TRUE(effect.toBool());
+
+    // Afterwards the script works as usual
+    EXPECT_CALL(*m_pController, sendShortMsg(0x90, 0x10, 0x00)).Times(::testing::AtMost(1));
+    m_pController->reconnectState()->setWritesSuppressed(false);
+    ASSERT_FALSE(evaluateAndAssert(
+            "engine.setValue('[EffectRack1_EffectUnit1]', 'enabled', 0);"));
+    EXPECT_FALSE(effect.toBool());
+    shutdownController();
 }

@@ -1,8 +1,10 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <atomic>
 
 #include "controllers/controllermappinginfo.h"
+#include "controllers/controllerreconnectstate.h"
 #include "controllers/legacycontrollermapping.h"
 #include "util/duration.h"
 #include "util/runtimeloggingcategory.h"
@@ -60,6 +62,19 @@ class Controller : public QObject {
 
     inline bool isOpen() const {
         return m_bIsOpen;
+    }
+    /// False while the device is unplugged. An unplugged controller can't be
+    /// opened.
+    virtual bool isConnected() const {
+        return true;
+    }
+    /// True if the controller is enabled, but unplugged. It is opened again as
+    /// soon as it is back.
+    bool isWaitingForReconnect() const {
+        return m_waitingForReconnect.load();
+    }
+    ControllerReconnectState* reconnectState() {
+        return &m_reconnectState;
     }
     inline bool isOutputDevice() const {
         return m_bIsOutputDevice;
@@ -120,6 +135,9 @@ class Controller : public QObject {
 
   protected:
     virtual bool applyMapping(const QString& resourcePath);
+
+    // Send the current state to the lights and displays of the device.
+    virtual void refreshFeedback();
 
     template<typename SpecificMappingType>
         requires(std::is_final_v<SpecificMappingType> == true)
@@ -183,6 +201,11 @@ class Controller : public QObject {
     // if events were handled.
     virtual bool poll() { return false; }
 
+    // Release all buttons that are pressed. Called when the device has been
+    // unplugged, before it is closed.
+    virtual void releaseHeldButtons() {
+    }
+
     // Returns true if this device should receive polling signals via calls to
     // its poll() method.
     virtual bool isPolling() const {
@@ -204,6 +227,9 @@ class Controller : public QObject {
     // Indicates whether or not the device has been opened for input/output.
     bool m_bIsOpen;
     bool m_bLearning;
+    // Read by the preferences in the main thread
+    std::atomic<bool> m_waitingForReconnect;
+    ControllerReconnectState m_reconnectState;
     QElapsedTimer m_userActivityInhibitTimer;
 
     friend class ControllerJSProxy;

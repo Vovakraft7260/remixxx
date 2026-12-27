@@ -24,4 +24,27 @@ class ControllerEnumerator : public QObject {
     virtual bool needPolling() {
         return false;
     }
+
+    /// Controllers that changed while Mixxx is running. Controllers are never
+    /// deleted before the enumerator, so pointers to an unplugged controller
+    /// stay valid and it is the same object after it has been plugged in again.
+    struct DeviceChanges {
+        /// Seen for the first time
+        QList<Controller*> added;
+        /// Unplugged
+        QList<Controller*> removed;
+        /// Plugged in again, may be open if it was unplugged only briefly
+        QList<Controller*> returned;
+    };
+
+    /// Update the controllers after deviceChangeDetected(), without interrupting
+    /// controllers that are still connected.
+    virtual DeviceChanges rescanDevices() {
+        return {};
+    }
+
+  signals:
+    /// A device has been plugged in or unplugged. Only emitted by enumerators
+    /// that implement rescanDevices().
+    void deviceChangeDetected();
 };

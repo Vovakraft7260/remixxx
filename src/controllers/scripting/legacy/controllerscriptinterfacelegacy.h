@@ -8,6 +8,7 @@
 #include "util/runtimeloggingcategory.h"
 
 class ControllerScriptEngineLegacy;
+class ControlObject;
 class ControlObjectScript;
 class ScriptConnection;
 class ConfigKey;
@@ -116,6 +117,8 @@ class ControllerScriptInterfaceLegacy : public QObject {
     bool removeScriptConnection(const ScriptConnection& conn);
     /// Execute a ScriptConnection's JS callback
     void triggerScriptConnection(const ScriptConnection& conn);
+    /// Execute the JS callbacks of all connections
+    void triggerAllConnections();
 
     /// Handler for timers that scripts set.
     virtual void timerEvent(QTimerEvent* event);
@@ -130,6 +133,10 @@ class ControllerScriptInterfaceLegacy : public QObject {
 
     QHash<ConfigKey, ControlObjectScript*> m_controlCache;
     ControlObjectScript* getControlObjectScript(const QString& group, const QString& name);
+
+    /// Protects the running set when a controller is plugged in, see
+    /// ControllerReconnectState
+    bool ignoreForReconnect(const ControlObject& control, double newParameter) const;
 
     SoftTakeoverCtrl m_st;
 

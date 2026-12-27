@@ -3,6 +3,8 @@
 #include <portmidi.h>
 
 #include <QScopedPointer>
+#include <QSet>
+#include <atomic>
 
 #include "controllers/midi/midicontroller.h"
 #include "controllers/midi/portmididevice.h"
@@ -63,13 +65,9 @@ class PortMidiController : public MidiController {
         return QString();
     }
     QString getProductString() const override {
-        if (m_pInputDevice) {
-            return QString::fromLocal8Bit(m_pInputDevice->info()->name);
-        }
-        if (m_pOutputDevice) {
-            return QString::fromLocal8Bit(m_pOutputDevice->info()->name);
-        }
-        return QString();
+        // Don't use m_pInputDevice here. This is called by the preferences in
+        // the main thread, while the controller thread may replace it.
+        return m_productString;
     }
     std::optional<uint16_t> getVendorId() const override {
         return std::nullopt;
@@ -85,6 +83,29 @@ class PortMidiController : public MidiController {
         return std::nullopt;
     }
 
+    bool isConnected() const override {
+        return m_connected.load();
+    }
+
+    /// Whether this is the controller that had the given input device
+    bool matchesInputDevice(const PmDeviceInfo* pInputDeviceInfo) const;
+    /// Whether one of the devices has one of these names
+    bool usesAnyDevice(const QSet<QString>& deviceNames) const;
+
+    /// Give up the devices, because PortMidi is about to be reinitialized. The
+    /// controller stays open and its script keeps running, but it receives and
+    /// sends nothing until attachDevices() and resumeDevices() are called.
+    void detachDevices();
+    /// Use these devices from now on. They are opened by open() or
+    /// resumeDevices().
+    void attachDevices(const PmDeviceInfo* inputDeviceInfo,
+            const PmDeviceInfo* outputDeviceInfo,
+            int inputDeviceIndex,
+            int outputDeviceIndex);
+    /// Continue an open controller with the attached devices.
+    /// @return false if the devices can't be opened
+    bool resumeDevices();
+
   private slots:
     bool poll() override;
 
@@ -96,6 +117,8 @@ class PortMidiController : public MidiController {
   private:
     int open(const QString& resourcePath) override;
     int close() override;
+    bool openDevices();
+    bool closeDevices();
 
     // The sysex data must already contain the start byte 0xf0 and the end byte
     // 0xf7.
@@ -112,6 +135,11 @@ class PortMidiController : public MidiController {
     void setPortMidiOutputDevice(PortMidiDevice* device) {
         m_pOutputDevice.reset(device);
     }
+
+    const QString m_productString;
+    QString m_outputDeviceName;
+    // Read by the preferences in the main thread
+    std::atomic<bool> m_connected;
 
     QScopedPointer<PortMidiDevice> m_pInputDevice;
     QScopedPointer<PortMidiDevice> m_pOutputDevice;
