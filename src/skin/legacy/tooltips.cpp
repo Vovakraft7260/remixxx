@@ -463,6 +463,28 @@ void Tooltips::addStandardTooltips() {
             << QString("%1: %2").arg(leftClick, beatsTranslateLaterDescription)
             << QString("%1: %2").arg(rightClick, moveHalfBeat);
 
+    add("beats_translate_half_earlier")
+            << tr("Move Beatgrid Half a Beat Left")
+            << tr("Moves the beatgrid left by exactly one half beat. "
+                  "Usable only on\ntracks with constant tempo.");
+
+    add("beats_translate_half")
+            << tr("Move Beatgrid Half a Beat Right")
+            << tr("Moves the beatgrid right by exactly one half beat. "
+                  "Usable only on\ntracks with constant tempo.");
+
+    add("bars_set_curpos")
+            << tr("Set Bar 1")
+            << tr("Makes the beat closest to the current play position the first beat of a bar.");
+
+    add("bars_translate_earlier")
+            << tr("Move Bars One Beat Left")
+            << tr("Moves the bar lines left by one beat.");
+
+    add("bars_translate_later")
+            << tr("Move Bars One Beat Right")
+            << tr("Moves the bar lines right by one beat.");
+
     add("beats_translate_curpos")
             << tr("Adjust Beatgrid")
             << QString("%1: %2").arg(leftClick, tr("Adjust beatgrid so the closest beat is aligned with the current play position."))

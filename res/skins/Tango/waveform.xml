@@ -205,6 +205,55 @@ Variables:
                 </Children>
               </WidgetGroup><!-- /beats later & slower -->
 
+              <!-- Bars: set bar 1, shift by half a beat (top), shift by one beat (bottom) -->
+              <Template src="skins:Tango/controls/button_1state_optional.xml">
+                <SetVariable name="TooltipId">bars_set_curpos</SetVariable>
+                <SetVariable name="ObjectName">BarSetCurpos</SetVariable>
+                <SetVariable name="Size">24f,49f</SetVariable>
+                <SetVariable name="state_0_text">Bar&#10;1</SetVariable>
+                <SetVariable name="ConfigKey"><Variable name="Group"/>,bars_set_curpos</SetVariable>
+              </Template>
+              <WidgetGroup>
+                <Layout>vertical</Layout>
+                <SizePolicy>f,f</SizePolicy>
+                <Children>
+                  <Template src="skins:Tango/controls/button_1state_optional.xml">
+                    <SetVariable name="TooltipId">beats_translate_half_earlier</SetVariable>
+                    <SetVariable name="ObjectName">BeatsHalfEarlier</SetVariable>
+                    <SetVariable name="Size">24f,24f</SetVariable>
+                    <SetVariable name="state_0_text">&#8249;&#189;</SetVariable>
+                    <SetVariable name="ConfigKey"><Variable name="Group"/>,beats_translate_half_earlier</SetVariable>
+                  </Template>
+                  <Template src="skins:Tango/controls/button_1state_optional.xml">
+                    <SetVariable name="TooltipId">bars_translate_earlier</SetVariable>
+                    <SetVariable name="ObjectName">BarsEarlier</SetVariable>
+                    <SetVariable name="Size">24f,24f</SetVariable>
+                    <SetVariable name="state_0_text">&#8249;1</SetVariable>
+                    <SetVariable name="ConfigKey"><Variable name="Group"/>,bars_translate_earlier</SetVariable>
+                  </Template>
+                </Children>
+              </WidgetGroup>
+              <WidgetGroup>
+                <Layout>vertical</Layout>
+                <SizePolicy>f,f</SizePolicy>
+                <Children>
+                  <Template src="skins:Tango/controls/button_1state_optional.xml">
+                    <SetVariable name="TooltipId">beats_translate_half</SetVariable>
+                    <SetVariable name="ObjectName">BeatsHalfLater</SetVariable>
+                    <SetVariable name="Size">24f,24f</SetVariable>
+                    <SetVariable name="state_0_text">&#189;&#8250;</SetVariable>
+                    <SetVariable name="ConfigKey"><Variable name="Group"/>,beats_translate_half</SetVariable>
+                  </Template>
+                  <Template src="skins:Tango/controls/button_1state_optional.xml">
+                    <SetVariable name="TooltipId">bars_translate_later</SetVariable>
+                    <SetVariable name="ObjectName">BarsLater</SetVariable>
+                    <SetVariable name="Size">24f,24f</SetVariable>
+                    <SetVariable name="state_0_text">1&#8250;</SetVariable>
+                    <SetVariable name="ConfigKey"><Variable name="Group"/>,bars_translate_later</SetVariable>
+                  </Template>
+                </Children>
+              </WidgetGroup>
+
               <WidgetGroup><!-- undo & lock -->
                 <Layout>vertical</Layout>
                 <Size>f,f</Size>

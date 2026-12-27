@@ -12,6 +12,7 @@ class QPaintEvent;
 WaveformRenderBeat::WaveformRenderBeat(WaveformWidgetRenderer* waveformWidgetRenderer)
         : WaveformRendererAbstract(waveformWidgetRenderer) {
     m_beats.resize(128);
+    m_bars.resize(32);
 }
 
 WaveformRenderBeat::~WaveformRenderBeat() {
@@ -86,7 +87,13 @@ void WaveformRenderBeat::draw(QPainter* painter, QPaintEvent* /*event*/) {
     const float rendererWidth = m_pWaveformRenderer->getWidth();
     const float rendererHeight = m_pWaveformRenderer->getHeight();
 
+    // If the bars are known, the first beat of each bar is highlighted by
+    // drawing it wider and dimming all other beats.
+    const bool hasDownbeats = trackBeats->hasDownbeats();
+    int beatInBar = trackBeats->beatInBar(it).value_or(0);
+
     int beatCount = 0;
+    int barCount = 0;
 
     for (; it != trackBeats->cend() && *it <= endPosition; ++it) {
         double beatPosition = it->toEngineSamplePos();
@@ -95,18 +102,34 @@ void WaveformRenderBeat::draw(QPainter* painter, QPaintEvent* /*event*/) {
 
         xBeatPoint = qRound(xBeatPoint * devicePixelRatio) / devicePixelRatio;
 
+        const bool isBar = hasDownbeats && beatInBar == 0;
+        beatInBar = (beatInBar + 1) % mixxx::Beats::kBeatsPerBar;
+        QVector<QLineF>& lines = isBar ? m_bars : m_beats;
+        int& lineCount = isBar ? barCount : beatCount;
+
         // If we don't have enough space, double the size.
-        if (beatCount >= m_beats.size()) {
-            m_beats.resize(m_beats.size() * 2);
+        if (lineCount >= lines.size()) {
+            lines.resize(lines.size() * 2);
         }
 
         if (orientation == Qt::Horizontal) {
-            m_beats[beatCount++].setLine(xBeatPoint, 0.0f, xBeatPoint, rendererHeight);
+            lines[lineCount++].setLine(xBeatPoint, 0.0f, xBeatPoint, rendererHeight);
         } else {
-            m_beats[beatCount++].setLine(0.0f, xBeatPoint, rendererWidth, xBeatPoint);
+            lines[lineCount++].setLine(0.0f, xBeatPoint, rendererWidth, xBeatPoint);
         }
     }
 
     // Make sure to use constData to prevent detaches!
+    if (hasDownbeats) {
+        beatPen.setColor(m_beatColor.darker(200));
+        painter->setPen(beatPen);
+    }
     painter->drawLines(m_beats.constData(), beatCount);
+
+    if (barCount > 0) {
+        QPen barPen(m_beatColor);
+        barPen.setWidthF(2 * std::max(1.0, scaleFactor()));
+        painter->setPen(barPen);
+        painter->drawLines(m_bars.constData(), barCount);
+    }
 }

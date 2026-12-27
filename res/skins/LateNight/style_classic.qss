@@ -1994,6 +1994,14 @@ WPushButton#BpmLockToggle[value="1"] {
   #BeatCurposLarge {
     image: url(skins:LateNight/classic/buttons/btn__beat_curpos_large.svg) no-repeat center center;
     }
+  #BarSetCurpos,
+  #BeatsHalfEarlier,
+  #BeatsHalfLater,
+  #BarsEarlier,
+  #BarsLater {
+    color: #bfbfbe;
+    font-weight: bold;
+    }
     #BeatsEarlier {
       image: url(skins:LateNight/classic/buttons/btn__beats_earlier.svg) no-repeat center center;
     }

@@ -126,3 +126,40 @@ TEST_F(BeatsTranslateTest, BeatsUndoTest) {
     pBeats = m_pTrack1->getBeats();
     EXPECT_FRAMEPOS_EQ(origin123, pBeats->findClosestBeat(mixxx::audio::kStartFramePos));
 }
+
+TEST_F(BeatsTranslateTest, HalfBeatEarlierAndLater) {
+    const auto start = mixxx::audio::FramePos{100000.0};
+    m_pTrack1->trySetBeats(mixxx::Beats::fromConstTempo(
+            m_pTrack1->getSampleRate(), start, mixxx::Bpm(60.0)));
+    const double halfBeat = m_pTrack1->getSampleRate().value() / 2.0;
+
+    ControlObject::set(ConfigKey(m_sGroup1, "beats_translate_half_earlier"), 1.0);
+    EXPECT_FRAMEPOS_EQ(start - halfBeat, m_pTrack1->getBeats()->getLastMarkerPosition());
+    ControlObject::set(ConfigKey(m_sGroup1, "beats_translate_half"), 1.0);
+    EXPECT_FRAMEPOS_EQ(start, m_pTrack1->getBeats()->getLastMarkerPosition());
+}
+
+TEST_F(BeatsTranslateTest, SetAndTranslateBars) {
+    const auto firstBeat = mixxx::audio::kStartFramePos;
+    const double beat = m_pTrack1->getSampleRate().value() / 2.0;
+    m_pTrack1->trySetBeats(mixxx::Beats::fromConstTempo(
+            m_pTrack1->getSampleRate(), firstBeat, mixxx::Bpm(120.0)));
+    m_pChannel1->getEngineBuffer()->seekAbs(firstBeat + beat + 50);
+    ProcessBuffer(); // first process to schedule seek in a stopped deck
+    ProcessBuffer(); // then seek
+
+    ControlObject::set(ConfigKey(m_sGroup1, "bars_set_curpos"), 1.0);
+    EXPECT_FRAMEPOS_EQ(firstBeat + beat, m_pTrack1->getBeats()->firstDownbeat());
+    ControlObject::set(ConfigKey(m_sGroup1, "bars_translate_later"), 1.0);
+    EXPECT_FRAMEPOS_EQ(firstBeat + 2 * beat, m_pTrack1->getBeats()->firstDownbeat());
+    ControlObject::set(ConfigKey(m_sGroup1, "bars_translate_earlier"), 1.0);
+    ControlObject::set(ConfigKey(m_sGroup1, "bars_translate_earlier"), 0.0);
+    ControlObject::set(ConfigKey(m_sGroup1, "bars_translate_earlier"), 1.0);
+    EXPECT_FRAMEPOS_EQ(firstBeat, m_pTrack1->getBeats()->firstDownbeat());
+
+    // A locked beatgrid must not change
+    m_pTrack1->setBpmLocked(true);
+    ControlObject::set(ConfigKey(m_sGroup1, "bars_translate_later"), 0.0);
+    ControlObject::set(ConfigKey(m_sGroup1, "bars_translate_later"), 1.0);
+    EXPECT_FRAMEPOS_EQ(firstBeat, m_pTrack1->getBeats()->firstDownbeat());
+}

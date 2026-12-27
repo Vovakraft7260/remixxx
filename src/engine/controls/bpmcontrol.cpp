@@ -117,6 +117,34 @@ BpmControl::BpmControl(const QString& group,
             this,
             &BpmControl::slotTranslateBeatsHalf,
             Qt::DirectConnection);
+    m_pTranslateBeatsHalfEarlier = std::make_unique<ControlPushButton>(
+            ConfigKey(group, "beats_translate_half_earlier"), false);
+    connect(m_pTranslateBeatsHalfEarlier.get(),
+            &ControlObject::valueChanged,
+            this,
+            &BpmControl::slotTranslateBeatsHalfEarlier,
+            Qt::DirectConnection);
+    m_pBarsSetCurpos = std::make_unique<ControlPushButton>(
+            ConfigKey(group, "bars_set_curpos"), false);
+    connect(m_pBarsSetCurpos.get(),
+            &ControlObject::valueChanged,
+            this,
+            &BpmControl::slotBarsSetCurpos,
+            Qt::DirectConnection);
+    m_pBarsTranslateEarlier = std::make_unique<ControlPushButton>(
+            ConfigKey(group, "bars_translate_earlier"), false);
+    connect(m_pBarsTranslateEarlier.get(),
+            &ControlObject::valueChanged,
+            this,
+            &BpmControl::slotBarsTranslateEarlier,
+            Qt::DirectConnection);
+    m_pBarsTranslateLater = std::make_unique<ControlPushButton>(
+            ConfigKey(group, "bars_translate_later"), false);
+    connect(m_pBarsTranslateLater.get(),
+            &ControlObject::valueChanged,
+            this,
+            &BpmControl::slotBarsTranslateLater,
+            Qt::DirectConnection);
     m_pTranslateBeatsMove = std::make_unique<ControlEncoder>(
             ConfigKey(group, "beats_translate_move"), false);
     connect(m_pTranslateBeatsMove.get(),
@@ -324,8 +352,38 @@ void BpmControl::slotTranslateBeatsLater(double v) {
     slotTranslateBeatsMove(1);
 }
 
-// slotTranslateBeatsHalf works only with constant BPM tracks
 void BpmControl::slotTranslateBeatsHalf(double v) {
+    if (v <= 0) {
+        return;
+    }
+    translateBeatsByBeats(0.5);
+}
+
+void BpmControl::slotTranslateBeatsHalfEarlier(double v) {
+    if (v <= 0) {
+        return;
+    }
+    translateBeatsByBeats(-0.5);
+}
+
+// Works only with constant BPM tracks
+void BpmControl::translateBeatsByBeats(double beats) {
+    const TrackPointer pTrack = getEngineBuffer()->getLoadedTrack();
+    if (!pTrack) {
+        return;
+    }
+    const mixxx::BeatsPointer pBeats = pTrack->getBeats();
+    if (!pBeats) {
+        return;
+    }
+    const auto translatedBeats = pBeats->tryTranslateBeats(beats);
+    if (!translatedBeats) {
+        return;
+    }
+    pTrack->trySetBeats(*translatedBeats);
+}
+
+void BpmControl::slotBarsSetCurpos(double v) {
     if (v <= 0) {
         return;
     }
@@ -337,11 +395,43 @@ void BpmControl::slotTranslateBeatsHalf(double v) {
     if (!pBeats) {
         return;
     }
-    const auto translatedBeats = pBeats->tryTranslateBeats(0.5);
-    if (!translatedBeats) {
+    const auto newBeats = pBeats->trySetDownbeat(frameInfo().currentPosition);
+    if (newBeats) {
+        pTrack->trySetBeats(*newBeats);
+    }
+}
+
+void BpmControl::slotBarsTranslateEarlier(double v) {
+    if (v <= 0) {
         return;
     }
-    pTrack->trySetBeats(*translatedBeats);
+    translateBars(-1);
+}
+
+void BpmControl::slotBarsTranslateLater(double v) {
+    if (v <= 0) {
+        return;
+    }
+    translateBars(1);
+}
+
+void BpmControl::translateBars(int beats) {
+    const TrackPointer pTrack = getEngineBuffer()->getLoadedTrack();
+    if (!pTrack) {
+        return;
+    }
+    const mixxx::BeatsPointer pBeats = pTrack->getBeats();
+    if (!pBeats) {
+        return;
+    }
+    // If the bars are unknown there is nothing to move yet. Start with a bar at
+    // the closest beat, so that pressing the button always has a visible effect.
+    const auto newBeats = pBeats->hasDownbeats()
+            ? pBeats->tryShiftDownbeats(beats)
+            : pBeats->trySetDownbeat(frameInfo().currentPosition);
+    if (newBeats) {
+        pTrack->trySetBeats(*newBeats);
+    }
 }
 
 void BpmControl::slotTranslateBeatsMove(double v) {

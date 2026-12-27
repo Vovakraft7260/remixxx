@@ -302,7 +302,11 @@ mixxx::BeatsPointer Beats::fromBeatGridByteArray(
     }
 
     if (position.isValid() && bpm.isValid()) {
-        return fromConstTempo(sampleRate, position, bpm, subVersion);
+        const auto pBeats = fromConstTempo(sampleRate, position, bpm, subVersion);
+        if (pBeats && grid.has_downbeat_offset()) {
+            return pBeats->cloneWithDownbeatOffset(grid.downbeat_offset());
+        }
+        return pBeats;
     }
 
     // Failed to parse the beatgrid.
@@ -335,7 +339,11 @@ BeatsPointer Beats::fromBeatMapByteArray(
         return nullptr;
     }
 
-    return fromBeatPositions(sampleRate, beatPositions, subVersion);
+    const auto pBeats = fromBeatPositions(sampleRate, beatPositions, subVersion);
+    if (pBeats && map.has_downbeat_offset()) {
+        return pBeats->cloneWithDownbeatOffset(map.downbeat_offset());
+    }
+    return pBeats;
 }
 
 QByteArray Beats::toByteArray() const {
@@ -354,6 +362,9 @@ QByteArray Beats::toBeatGridByteArray() const {
             static_cast<google::protobuf::int32>(
                     m_lastMarkerPosition.toLowerFrameBoundary().value()));
     grid.mutable_bpm()->set_bpm(m_lastMarkerBpm.value());
+    if (m_downbeatOffset) {
+        grid.set_downbeat_offset(*m_downbeatOffset);
+    }
 
     std::string output;
     grid.SerializeToString(&output);
@@ -367,6 +378,9 @@ QByteArray Beats::toBeatMapByteArray() const {
         track::io::Beat beat;
         beat.set_frame_position(static_cast<google::protobuf::int32>(position.value()));
         map.add_beat()->CopyFrom(beat);
+    }
+    if (m_downbeatOffset) {
+        map.set_downbeat_offset(*m_downbeatOffset);
     }
 
     std::string output;
@@ -636,7 +650,8 @@ std::optional<BeatsPointer> Beats::tryTranslate(audio::FrameDiff_t offsetFrames)
             lastMarkerPosition.toLowerFrameBoundary(),
             m_lastMarkerBpm,
             m_sampleRate,
-            m_subVersion));
+            m_subVersion,
+            m_downbeatOffset));
 }
 
 std::optional<BeatsPointer> Beats::tryTranslateBeats(double xBeats) const {
@@ -650,7 +665,8 @@ std::optional<BeatsPointer> Beats::tryTranslateBeats(double xBeats) const {
             lastMarkerPosition.toLowerFrameBoundary(),
             m_lastMarkerBpm,
             m_sampleRate,
-            m_subVersion));
+            m_subVersion,
+            m_downbeatOffset));
 }
 
 std::optional<BeatsPointer> Beats::tryScale(BpmScale scale) const {
@@ -679,6 +695,16 @@ std::optional<BeatsPointer> Beats::tryScale(BpmScale scale) const {
         return nullptr;
     }
 
+    if (hasConstantTempo() && hasDownbeats()) {
+        // Keep the downbeat in place. This matters if the BPM is halved,
+        // because otherwise the beat that is kept might not be the downbeat.
+        return BeatsPointer(new Beats(firstDownbeat().toLowerFrameBoundary(),
+                m_lastMarkerBpm * scaleFactor,
+                m_sampleRate,
+                m_subVersion,
+                0));
+    }
+
     std::vector<BeatMarker> markers;
     markers.reserve(m_markers.size());
     for (const auto& marker : std::as_const(m_markers)) {
@@ -696,16 +722,85 @@ std::optional<BeatsPointer> Beats::tryScale(BpmScale scale) const {
 
     Bpm lastMarkerBpm = m_lastMarkerBpm * scaleFactor;
 
+    // If the downbeat is not a beat anymore, the downbeats are unknown.
+    std::optional<int> downbeatOffset;
+    if (m_downbeatOffset) {
+        const double scaledOffset = *m_downbeatOffset * scaleFactor;
+        if (scaledOffset == std::trunc(scaledOffset)) {
+            downbeatOffset = static_cast<int>(scaledOffset);
+        }
+    }
+
     return BeatsPointer(new Beats(markers,
             m_lastMarkerPosition,
             lastMarkerBpm,
             m_sampleRate,
-            m_subVersion));
+            m_subVersion,
+            downbeatOffset));
 }
 
 std::optional<BeatsPointer> Beats::trySetBpm(mixxx::Bpm bpm) const {
+    if (hasDownbeats()) {
+        // Keep the downbeat in place
+        return BeatsPointer(new Beats(firstDownbeat().toLowerFrameBoundary(),
+                bpm,
+                m_sampleRate,
+                m_subVersion,
+                0));
+    }
     const auto it = cfirstmarker();
     return BeatsPointer(new Beats({}, *it, bpm, m_sampleRate, m_subVersion));
+}
+
+// static
+std::optional<int> Beats::normalizedDownbeatOffset(std::optional<int> offset) {
+    if (!offset) {
+        return std::nullopt;
+    }
+    return ((*offset % kBeatsPerBar) + kBeatsPerBar) % kBeatsPerBar;
+}
+
+BeatsPointer Beats::cloneWithDownbeatOffset(std::optional<int> offset) const {
+    return BeatsPointer(new Beats(m_markers,
+            m_lastMarkerPosition,
+            m_lastMarkerBpm,
+            m_sampleRate,
+            m_subVersion,
+            offset));
+}
+
+std::optional<int> Beats::beatInBar(const ConstIterator& it) const {
+    if (!m_downbeatOffset) {
+        return std::nullopt;
+    }
+    const int beatsFromFirstMarker = (it - cfirstmarker()) % kBeatsPerBar;
+    return normalizedDownbeatOffset(beatsFromFirstMarker - *m_downbeatOffset);
+}
+
+audio::FramePos Beats::firstDownbeat() const {
+    if (!m_downbeatOffset) {
+        return audio::kInvalidFramePos;
+    }
+    return *(cfirstmarker() + *m_downbeatOffset);
+}
+
+std::optional<BeatsPointer> Beats::trySetDownbeat(audio::FramePos position) const {
+    if (!position.isValid()) {
+        return std::nullopt;
+    }
+    const auto closestBeat = findClosestBeat(position);
+    if (!closestBeat.isValid()) {
+        return std::nullopt;
+    }
+    return cloneWithDownbeatOffset(
+            (iteratorFrom(closestBeat) - cfirstmarker()) % kBeatsPerBar);
+}
+
+std::optional<BeatsPointer> Beats::tryShiftDownbeats(int numBeats) const {
+    if (!m_downbeatOffset) {
+        return std::nullopt;
+    }
+    return cloneWithDownbeatOffset(*m_downbeatOffset + numBeats % kBeatsPerBar);
 }
 
 bool Beats::isValid() const {

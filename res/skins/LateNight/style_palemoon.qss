@@ -2430,6 +2430,22 @@ WPushButton#PlayDeck[value="0"] {
       image: url(skins:LateNight/palemoon/buttons/btn__beat_curpos_large_active.svg) no-repeat center center;
     }
 
+  #BarSetCurpos,
+  #BeatsHalfEarlier,
+  #BeatsHalfLater,
+  #BarsEarlier,
+  #BarsLater {
+    color: #928476;
+    font-weight: bold;
+    }
+    #BarSetCurpos[pressed="true"],
+    #BeatsHalfEarlier[pressed="true"],
+    #BeatsHalfLater[pressed="true"],
+    #BarsEarlier[pressed="true"],
+    #BarsLater[pressed="true"] {
+      color: #000001;
+    }
+
   #BeatsEarlier {
     image: url(skins:LateNight/palemoon/buttons/btn__beats_earlier.svg) no-repeat center center;
     }
