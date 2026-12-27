@@ -8,6 +8,7 @@
 #include <QStyleOption>
 #include <QVBoxLayout>
 
+#include "defs_urls.h"
 #include "moc_launchimage.cpp"
 
 namespace {
@@ -16,6 +17,20 @@ bool isIn2024ChristmasHolidays() {
     return (currentDate.month() == 12 && currentDate.day() >= 24) ||
             (currentDate.month() == 1 && currentDate.day() <= 6);
 }
+
+// Shown instead of the wordmark that the skins (and the defaults below) set.
+// It is appended to their style sheet, so it overrides only the image and its
+// size, and the skin keeps its background and progress bar colors.
+const QString kAppIconStyle = QStringLiteral(
+        "\nQLabel { "
+        "image: url(" MIXXX_ICON_PATH
+        ");"
+        "min-width: 128px;"
+        "min-height: 128px;"
+        "max-width: 128px;"
+        "max-height: 128px;"
+        "margin: 0px 0px 16px 0px;"
+        "}");
 } // namespace
 
 LaunchImage::LaunchImage(QWidget* pParent, const QString& styleSheet)
@@ -67,6 +82,7 @@ LaunchImage::LaunchImage(QWidget* pParent, const QString& styleSheet)
     } else {
         setStyleSheet(styleSheet);
     }
+    setStyleSheet(this->styleSheet() + kAppIconStyle);
 
     QLabel *label = new QLabel(this);
 
@@ -76,7 +92,7 @@ LaunchImage::LaunchImage(QWidget* pParent, const QString& styleSheet)
     QHBoxLayout* hbox = new QHBoxLayout(this);
     QVBoxLayout* vbox = new QVBoxLayout();
     vbox->addStretch();
-    vbox->addWidget(label);
+    vbox->addWidget(label, 0, Qt::AlignHCenter);
     vbox->addWidget(m_pProgressBar);
     vbox->addStretch();
     hbox->addStretch();
