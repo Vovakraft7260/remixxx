@@ -281,6 +281,12 @@ void AnalyzerBeats::storeResults(TrackPointer pTrack) {
         pBeats = mixxx::Beats::fromConstTempo(m_sampleRate, mixxx::audio::kStartFramePos, bpm);
     }
 
+    // Keep the bars if the track is analyzed again
+    const mixxx::BeatsPointer pOldBeats = pTrack->getBeats();
+    if (pBeats && pOldBeats && pOldBeats->hasDownbeats()) {
+        pBeats = pBeats->trySetDownbeat(pOldBeats->firstDownbeat()).value_or(pBeats);
+    }
+
     pTrack->trySetBeats(pBeats);
 }
 

@@ -23,9 +23,17 @@ message Bpm {
 
 message BeatMap {
   repeated Beat beat = 1;
+
+  // See BeatGrid.downbeat_offset
+  optional int32 downbeat_offset = 1001;
 }
 
 message BeatGrid {
   optional Bpm bpm = 1;
   optional Beat first_beat = 2;
+
+  // Remixxx: Number of beats from the first stored beat to the first beat of
+  // a bar (0-3). Not set if unknown. Mixxx ignores this field. The high field
+  // number avoids a collision with fields that Mixxx may add later.
+  optional int32 downbeat_offset = 1001;
 }

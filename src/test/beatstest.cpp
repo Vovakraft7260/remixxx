@@ -635,4 +635,89 @@ TEST(BeatsTest, IteratorFromFloorUndershoot) {
     EXPECT_LT(std::prev(it)->value(), position.value());
 }
 
+// Returns the positions within the bar of `count` beats, starting with the first marker.
+QVector<int> beatsInBar(const Beats& beats, int count) {
+    QVector<int> result;
+    auto it = beats.cfirstmarker();
+    for (int i = 0; i < count; ++i, ++it) {
+        result.append(beats.beatInBar(it).value_or(-1));
+    }
+    return result;
+}
+
+TEST(BeatsTest, DownbeatsUnknownByDefault) {
+    EXPECT_FALSE(kConstTempoBeats.hasDownbeats());
+    EXPECT_FALSE(kConstTempoBeats.firstDownbeat().isValid());
+    EXPECT_FALSE(kConstTempoBeats.beatInBar(kConstTempoBeats.cfirstmarker()).has_value());
+    EXPECT_FALSE(kConstTempoBeats.tryShiftDownbeats(1).has_value());
+}
+
+TEST(BeatsTest, SetAndShiftDownbeat) {
+    const audio::FrameDiff_t beatLength = kSampleRate.value() / 2;
+    // Slightly off the 7th beat, i.e. index 6
+    const auto pBeats = *kConstTempoBeats.trySetDownbeat(
+            kStartPosition + 6 * beatLength + 100);
+    EXPECT_EQ(QVector<int>({2, 3, 0, 1, 2, 3, 0}), beatsInBar(*pBeats, 7));
+    // Also before the first marker
+    EXPECT_EQ(0, pBeats->beatInBar(pBeats->iteratorFrom(kStartPosition - 2 * beatLength)));
+    EXPECT_EQ(1, pBeats->beatInBar(pBeats->iteratorFrom(kStartPosition - 5 * beatLength)));
+    // The beats don't move
+    EXPECT_EQ(kStartPosition, pBeats->getLastMarkerPosition());
+
+    EXPECT_EQ(QVector<int>({1, 2, 3, 0}), beatsInBar(**pBeats->tryShiftDownbeats(1), 4));
+    EXPECT_EQ(QVector<int>({3, 0, 1, 2}), beatsInBar(**pBeats->tryShiftDownbeats(-1), 4));
+    EXPECT_EQ(*pBeats, **pBeats->tryShiftDownbeats(-4));
+
+    // Moving the grid takes the bars along
+    EXPECT_EQ(QVector<int>({2, 3, 0, 1}), beatsInBar(**pBeats->tryTranslate(1234), 4));
+    EXPECT_EQ(QVector<int>({2, 3, 0, 1}), beatsInBar(**pBeats->tryTranslateBeats(-0.5), 4));
+}
+
+TEST(BeatsTest, NonConstTempoDownbeats) {
+    // Downbeat in the second section, i.e. index 8 + 3
+    const auto pBeats = *kNonConstTempoBeats.trySetDownbeat(
+            kStartPosition + (4 + 3) * kSampleRate.value());
+    const auto inBar = beatsInBar(*pBeats, 40);
+    for (int i = 0; i < inBar.size(); ++i) {
+        EXPECT_EQ((i + 1) % 4, inBar[i]) << i;
+    }
+    EXPECT_EQ(QVector<int>({0, 1, 2, 3}), beatsInBar(**pBeats->tryShiftDownbeats(1), 4));
+    EXPECT_TRUE((*pBeats->tryScale(Beats::BpmScale::Double))->hasDownbeats());
+    // The downbeat is dropped when halving, so the bars are unknown
+    EXPECT_FALSE((*pBeats->tryScale(Beats::BpmScale::Halve))->hasDownbeats());
+}
+
+TEST(BeatsTest, ChangingBpmKeepsDownbeatInPlace) {
+    const auto pBeats = *kConstTempoBeats.trySetDownbeat(
+            kStartPosition + kSampleRate.value() / 2);
+    const auto downbeat = pBeats->firstDownbeat();
+    for (const auto& pChanged : {*pBeats->tryScale(Beats::BpmScale::Halve),
+                 *pBeats->tryScale(Beats::BpmScale::Double),
+                 *pBeats->tryScale(Beats::BpmScale::ThreeFourths),
+                 *pBeats->trySetBpm(Bpm(121.3))}) {
+        const auto it = pChanged->iteratorFrom(downbeat);
+        EXPECT_EQ(downbeat, *it);
+        EXPECT_EQ(0, pChanged->beatInBar(it));
+    }
+}
+
+TEST(BeatsTest, DownbeatSerialization) {
+    for (const Beats* pOriginal : {&kConstTempoBeats, &kNonConstTempoBeats}) {
+        for (int i = 0; i < Beats::kBeatsPerBar; ++i) {
+            const auto pBeats = *pOriginal->trySetDownbeat(
+                    kStartPosition + i * kSampleRate.value() / 2);
+            const auto pLoaded = Beats::fromByteArray(kSampleRate,
+                    pBeats->getVersion(),
+                    QString(),
+                    pBeats->toByteArray());
+            ASSERT_NE(nullptr, pLoaded);
+            ASSERT_TRUE(pLoaded->hasDownbeats());
+            EXPECT_EQ(beatsInBar(*pBeats, 40), beatsInBar(*pLoaded, 40));
+            EXPECT_EQ(pBeats->toByteArray(), pLoaded->toByteArray());
+            // The data written by Mixxx is unchanged, the bars are only appended
+            EXPECT_TRUE(pBeats->toByteArray().startsWith(pOriginal->toByteArray()));
+        }
+    }
+}
+
 } // namespace

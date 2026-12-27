@@ -339,6 +339,23 @@ ControlPickerMenu::ControlPickerMenu(QWidget* pParent)
             tr("Adjust the beatgrid by exactly one half beat. Usable only for "
                "tracks with constant tempo."),
             pBpmMenu);
+    addDeckControl("beats_translate_half_earlier",
+            tr("Move Beatgrid Half a Beat Earlier"),
+            tr("Move the beatgrid left by exactly one half beat. Usable only for "
+               "tracks with constant tempo."),
+            pBpmMenu);
+    addDeckControl("bars_set_curpos",
+            tr("Set Bar Start"),
+            tr("Make the beat closest to the current position the first beat of a bar"),
+            pBpmMenu);
+    addDeckControl("bars_translate_earlier",
+            tr("Move Bars One Beat Earlier"),
+            tr("Move the bar lines left by one beat"),
+            pBpmMenu);
+    addDeckControl("bars_translate_later",
+            tr("Move Bars One Beat Later"),
+            tr("Move the bar lines right by one beat"),
+            pBpmMenu);
     addDeckControl("beats_translate_curpos",
             tr("Adjust Beatgrid"),
             tr("Align beatgrid to current position"),
